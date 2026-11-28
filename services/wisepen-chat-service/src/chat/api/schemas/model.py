@@ -28,6 +28,7 @@ class ModelProviderMappingResponse(BaseModel):
     input_billing_ratio: str
     cached_input_billing_ratio: str
     output_billing_ratio: str
+    supported_runtime_option_paths: Optional[List[str]] = None
     support_runtime_options: Dict = Field(default_factory=dict)
     is_preferred: bool
     is_active: bool
@@ -114,6 +115,7 @@ class BindModelProviderRequest(BaseModel):
     input_billing_ratio: str = "1"
     cached_input_billing_ratio: str = "1"
     output_billing_ratio: str = "1"
+    supported_runtime_option_paths: Optional[List[str]] = None
     is_preferred: bool = True
     is_active: bool = True
 

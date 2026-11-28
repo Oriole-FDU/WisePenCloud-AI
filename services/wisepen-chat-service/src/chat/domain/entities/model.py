@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
-from typing import Optional
+from typing import List, Optional
 
 from beanie import DecimalAnnotation, Document, PydanticObjectId
 from pydantic import Field
@@ -68,6 +68,10 @@ class ModelProviderMapping(Document):
     input_billing_ratio: DecimalAnnotation = Field(default=Decimal("1"), description="普通输入 Token 计费倍率")
     cached_input_billing_ratio: DecimalAnnotation = Field(default=Decimal("1"), description="缓存命中输入 Token 计费倍率")
     output_billing_ratio: DecimalAnnotation = Field(default=Decimal("1"), description="输出 Token 计费倍率")
+    supported_runtime_option_paths: Optional[List[str]] = Field(
+        default=None,
+        description="该映射对应模型支持的 Provider 运行时参数 JSON Pointer 路径；null 表示全部",
+    )
 
     owner_user_id: Optional[str] = Field(default=None, description="归属用户 ID")
 

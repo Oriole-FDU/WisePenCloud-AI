@@ -53,6 +53,43 @@ class GeminiAdapter(LLMProvider):
                 "temperature": 0.7,
                 "thinking_config": {"thinking_budget": -1}, # 模型按任务复杂度自动决定 thinking budget
             },
+            "ui_schema": {
+                "order": [
+                    "/temperature",
+                    "/top_p",
+                    "/top_k",
+                    "/seed",
+                    "/presence_penalty",
+                    "/frequency_penalty",
+                    "/thinking_config",
+                    "/thinking_config/thinking_budget",
+                    "/thinking_config/thinking_level",
+                ],
+                "fields": {
+                    "/temperature": {"label": "温度", "widget": "slider", "step": 0.1},
+                    "/top_p": {"label": "Top P", "widget": "slider", "step": 0.05},
+                    "/top_k": {"label": "Top K", "widget": "number", "step": 1},
+                    "/seed": {"label": "随机种子", "widget": "number", "step": 1},
+                    "/presence_penalty": {"label": "存在惩罚", "widget": "number", "step": 0.1},
+                    "/frequency_penalty": {"label": "频率惩罚", "widget": "number", "step": 0.1},
+                    "/thinking_config": {"label": "思考设置", "widget": "section"},
+                    "/thinking_config/thinking_budget": {
+                        "label": "思考 Token 预算",
+                        "widget": "number",
+                        "step": 1,
+                    },
+                    "/thinking_config/thinking_level": {
+                        "label": "思考强度",
+                        "widget": "select",
+                        "option_labels": {
+                            "MINIMAL": "最小",
+                            "LOW": "低",
+                            "MEDIUM": "中",
+                            "HIGH": "高",
+                        },
+                    },
+                },
+            },
         }
 
     async def stream_chat_completion(

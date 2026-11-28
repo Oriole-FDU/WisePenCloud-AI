@@ -45,6 +45,28 @@ class QwenAdapter(LLMProvider):
                 "temperature": 0.7,
                 "enable_thinking": True,
             },
+            "ui_schema": {
+                "order": [
+                    "/temperature",
+                    "/top_p",
+                    "/top_k",
+                    "/enable_thinking",
+                    "/thinking_budget",
+                    "/presence_penalty",
+                    "/repetition_penalty",
+                    "/seed",
+                ],
+                "fields": {
+                    "/temperature": {"label": "温度", "widget": "slider", "step": 0.1},
+                    "/top_p": {"label": "Top P", "widget": "slider", "step": 0.05},
+                    "/top_k": {"label": "Top K", "widget": "number", "step": 1},
+                    "/enable_thinking": {"label": "启用思考", "widget": "switch"},
+                    "/thinking_budget": {"label": "思考 Token 预算", "widget": "number", "step": 1},
+                    "/presence_penalty": {"label": "存在惩罚", "widget": "number", "step": 0.1},
+                    "/repetition_penalty": {"label": "重复惩罚", "widget": "number", "step": 0.1},
+                    "/seed": {"label": "随机种子", "widget": "number", "step": 1},
+                },
+            },
         }
 
     async def stream_chat_completion(

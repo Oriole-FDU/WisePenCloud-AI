@@ -65,6 +65,41 @@ class OpenAIAdapter(LLMProvider):
             "defaults": {
                 "reasoning": {"effort": "high", "summary": "auto"},
             },
+            "ui_schema": {
+                "order": [
+                    "/temperature",
+                    "/top_p",
+                    "/reasoning",
+                    "/reasoning/effort",
+                    "/reasoning/summary",
+                ],
+                "fields": {
+                    "/temperature": {"label": "温度", "widget": "slider", "step": 0.1},
+                    "/top_p": {"label": "Top P", "widget": "slider", "step": 0.05},
+                    "/reasoning": {"label": "思考设置", "widget": "section"},
+                    "/reasoning/effort": {
+                        "label": "思考强度",
+                        "widget": "select",
+                        "option_labels": {
+                            "none": "关闭",
+                            "minimal": "最小",
+                            "low": "低",
+                            "medium": "中",
+                            "high": "高",
+                            "xhigh": "极高",
+                        },
+                    },
+                    "/reasoning/summary": {
+                        "label": "思考摘要",
+                        "widget": "select",
+                        "option_labels": {
+                            "auto": "自动",
+                            "concise": "简洁",
+                            "detailed": "详细",
+                        },
+                    },
+                },
+            },
         }
 
     async def stream_chat_completion(

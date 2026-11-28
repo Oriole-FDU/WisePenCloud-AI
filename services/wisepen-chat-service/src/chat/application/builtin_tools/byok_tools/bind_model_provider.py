@@ -28,6 +28,11 @@ class BindModelProviderTool:
                         "model_id": {"type": "string", "description": "Model id (system or personal)."},
                         "provider_id": {"type": "string", "description": "Personal provider id."},
                         "provider_model_name": {"type": "string", "description": "Provider-side model name, e.g. openai/gpt-4o."},
+                        "supported_runtime_option_paths": {
+                            "type": ["array", "null"],
+                            "items": {"type": "string", "pattern": "^/"},
+                            "description": "JSON Pointer paths for runtime options supported by this model; null means all Provider options.",
+                        },
                         "is_preferred": {"type": "boolean", "default": True},
                         "is_active": {"type": "boolean", "default": True},
                     },
@@ -56,6 +61,12 @@ class BindModelProviderTool:
         provider_model_name = str(kwargs.get("provider_model_name") or "").strip()
         if not model_id or not provider_id or not provider_model_name:
             raise ToolExecutionError(reason="invalid_binding", detail_reason="model_id, provider_id and provider_model_name are required.")
+        raw_supported_paths = kwargs.get("supported_runtime_option_paths")
+        supported_paths = (
+            [str(path) for path in raw_supported_paths]
+            if isinstance(raw_supported_paths, list)
+            else None
+        )
         mapping = await self._model_repo.bind_model_to_provider(
             PydanticObjectId(model_id),
             PydanticObjectId(provider_id),
@@ -65,6 +76,7 @@ class BindModelProviderTool:
             input_billing_ratio=Decimal("1"),
             cached_input_billing_ratio=Decimal("1"),
             output_billing_ratio=Decimal("1"),
+            supported_runtime_option_paths=supported_paths,
             is_preferred=bool(kwargs.get("is_preferred", True)),
             is_active=bool(kwargs.get("is_active", True)),
         )

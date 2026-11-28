@@ -26,6 +26,7 @@ from chat.application.events import (
 )
 from chat.application.frontend_tool_response_broker import FrontendToolResponseBroker
 from chat.application.llm_provider_resolver import LLMProviderResolver
+from chat.application.runtime_options_manifest import project_runtime_options_manifest
 from chat.application.token_counter import TokenCounter
 from chat.application.tools.core.definition import ClientToolResult, HIGH_RISK_REASON_FIELD, ToolApprovalStatus
 from chat.application.tools import ToolScope
@@ -229,7 +230,10 @@ class QueryLoopRuntime:
         llm_provider = self._llm_provider_resolver.resolve(model_info)
 
         # 检查模型参数是否正确
-        manifest = llm_provider.runtime_options_manifest()
+        manifest = project_runtime_options_manifest(
+            llm_provider.runtime_options_manifest(),
+            model_info.mapping.supported_runtime_option_paths,
+        )
         # 合并默认参数
         runtime_options = _merge_runtime_options(manifest.get("defaults") or {}, model_info.runtime_options or {})
         try:

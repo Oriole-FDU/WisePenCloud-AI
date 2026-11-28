@@ -61,6 +61,22 @@ class LiteLLMAdapter(LLMProvider, TextCompletionProvider):
             "defaults": {
                 "temperature": 0.7,
             },
+            "ui_schema": {
+                "order": [
+                    "/temperature",
+                    "/top_p",
+                    "/presence_penalty",
+                    "/frequency_penalty",
+                    "/seed",
+                ],
+                "fields": {
+                    "/temperature": {"label": "温度", "widget": "slider", "step": 0.1},
+                    "/top_p": {"label": "Top P", "widget": "slider", "step": 0.05},
+                    "/presence_penalty": {"label": "存在惩罚", "widget": "number", "step": 0.1},
+                    "/frequency_penalty": {"label": "频率惩罚", "widget": "number", "step": 0.1},
+                    "/seed": {"label": "随机种子", "widget": "number", "step": 1},
+                },
+            },
         }
 
     @staticmethod

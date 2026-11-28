@@ -85,6 +85,10 @@ class LLMProvider(ABC):
                 "properties": {},
             },
             "defaults": {},
+            "ui_schema": {
+                "order": [],
+                "fields": {},
+            },
         }
 
     @property

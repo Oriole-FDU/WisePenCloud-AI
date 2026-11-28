@@ -58,6 +58,24 @@ class AnthropicAdapter(LLMProvider):
             "defaults": {
                 "thinking": {"type": "adaptive"},
             },
+            "ui_schema": {
+                "order": ["/thinking", "/thinking/budget_tokens"],
+                "fields": {
+                    "/thinking": {
+                        "label": "思考模式",
+                        "widget": "oneOf",
+                        "option_labels": {
+                            "enabled": "固定思考预算",
+                            "adaptive": "自适应",
+                        },
+                    },
+                    "/thinking/budget_tokens": {
+                        "label": "思考 Token 预算",
+                        "widget": "number",
+                        "step": 1024,
+                    },
+                },
+            },
         }
 
     async def stream_chat_completion(

@@ -178,6 +178,7 @@ class ModelRepository(ABC):
         input_billing_ratio: Decimal = Decimal("1"),
         cached_input_billing_ratio: Decimal = Decimal("1"),
         output_billing_ratio: Decimal = Decimal("1"),
+        supported_runtime_option_paths: Optional[List[str]] = None,
         is_preferred: bool = True,
         is_active: bool = True,
     ) -> ModelProviderMapping:

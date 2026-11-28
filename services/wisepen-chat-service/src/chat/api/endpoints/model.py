@@ -23,6 +23,7 @@ from chat.api.schemas.model import (
 )
 from chat.container import Container
 from chat.application.llm_provider_resolver import LLMProviderResolver
+from chat.application.runtime_options_manifest import project_runtime_options_manifest
 from chat.domain.entities.model import Model, ModelProviderMapping, ModelScope
 from chat.domain.entities.provider import Provider, ProviderScope
 from chat.domain.repositories import ModelRepository, ProviderRepository
@@ -63,7 +64,13 @@ def to_mapping_response(
         input_billing_ratio=str(mapping.input_billing_ratio),
         cached_input_billing_ratio=str(mapping.cached_input_billing_ratio),
         output_billing_ratio=str(mapping.output_billing_ratio),
-        support_runtime_options=llm_provider_resolver.runtime_options_manifest(provider.type) if provider else {},
+        supported_runtime_option_paths=mapping.supported_runtime_option_paths,
+        support_runtime_options=(
+            project_runtime_options_manifest(
+                llm_provider_resolver.runtime_options_manifest(provider.type),
+                mapping.supported_runtime_option_paths,
+            ) if provider else {}
+        ),
         is_preferred=mapping.is_preferred,
         is_active=mapping.is_active,
         priority=mapping.priority,
@@ -111,7 +118,7 @@ def to_model_response_with_mapping(
 - 用途：查询当前用户可用于发起聊天的系统模型和个人模型。
 - 请求：无业务请求参数，用户身份来自请求上下文。
 - 约束：当前用户必须已登录；模型、Provider 和映射数据必须可读取。
-- 处理：分别读取系统模型、用户模型及其 Provider 映射；系统模型会合并当前用户的个人 Provider 映射，只返回 active 模型，并补充 provider runtime options；系统 Provider 不展示 provider_name。
+- 处理：分别读取系统模型、用户模型及其 Provider 映射；系统模型会合并当前用户的个人 Provider 映射，只返回 active 模型，并按每条映射的 supported_runtime_option_paths 裁剪 Provider runtime options；系统 Provider 不展示 provider_name。
 - 失败：未登录 -> PermissionErrorCode.NOT_LOGIN。
 - 响应：返回系统模型列表和用户模型列表，每个模型包含可用映射信息。
 """,
@@ -415,9 +422,9 @@ async def delete_user_model(
     summary="绑定模型 Provider",
     description="""
 - 用途：为当前用户可访问的模型绑定一个个人 Provider 侧模型名称。
-- 请求：model_id 指定系统模型或用户模型；provider_id 指定用户 Provider；provider_model_name 是 Provider 实际模型名；三档 billing ratio 描述输入、缓存输入、输出的计费倍率；is_preferred 和 is_active 控制映射偏好与启用状态。
+- 请求：model_id 指定系统模型或用户模型；provider_id 指定用户 Provider；provider_model_name 是 Provider 实际模型名；三档 billing ratio 描述输入、缓存输入、输出的计费倍率；supported_runtime_option_paths 可选声明该 Provider 模型支持的运行时参数 JSON Pointer 白名单，null 表示全部、空数组表示全部禁用；is_preferred 和 is_active 控制映射偏好与启用状态。
 - 约束：当前用户必须已登录；模型必须是系统模型或当前用户模型；Provider 必须属于当前用户。
-- 处理：创建或更新模型到 Provider 的映射关系；设置 Provider 侧模型名、启用状态和首选状态；不修改模型定义或 Provider 凭证。
+- 处理：创建或更新模型到 Provider 的映射关系；设置 Provider 侧模型名、运行时参数白名单、启用状态和首选状态；不修改模型定义或 Provider 凭证。
 - 失败：未登录 -> PermissionErrorCode.NOT_LOGIN；模型不存在或不可访问 -> ChatErrorCode.MODEL_NOT_FOUND；Provider 不存在或不属于当前用户 -> ChatErrorCode.PROVIDER_NOT_FOUND；并发创建映射冲突 -> ChatErrorCode.MODEL_MAPPING_ALREADY_EXISTS；请求参数校验失败 -> ResultCode.PARAM_ERROR。
 - 响应：成功时返回空结果。
 """,
@@ -437,6 +444,7 @@ async def bind_model_provider(
         input_billing_ratio=Decimal(req.input_billing_ratio),
         cached_input_billing_ratio=Decimal(req.cached_input_billing_ratio),
         output_billing_ratio=Decimal(req.output_billing_ratio),
+        supported_runtime_option_paths=req.supported_runtime_option_paths,
         is_preferred=req.is_preferred,
         is_active=req.is_active,
     )

@@ -180,6 +180,7 @@ class MongoModelRepository(ModelRepository):
         input_billing_ratio: Decimal = Decimal("1"),
         cached_input_billing_ratio: Decimal = Decimal("1"),
         output_billing_ratio: Decimal = Decimal("1"),
+        supported_runtime_option_paths: Optional[List[str]] = None,
         is_preferred: bool = True,
         is_active: bool = True,
     ) -> ModelProviderMapping:
@@ -212,6 +213,7 @@ class MongoModelRepository(ModelRepository):
                 input_billing_ratio=input_billing_ratio,
                 cached_input_billing_ratio=cached_input_billing_ratio,
                 output_billing_ratio=output_billing_ratio,
+                supported_runtime_option_paths=supported_runtime_option_paths,
                 owner_user_id=owner_user_id,
                 is_preferred=is_preferred,
                 is_active=is_active,
@@ -233,6 +235,7 @@ class MongoModelRepository(ModelRepository):
         mapping.input_billing_ratio = input_billing_ratio
         mapping.cached_input_billing_ratio = cached_input_billing_ratio
         mapping.output_billing_ratio = output_billing_ratio
+        mapping.supported_runtime_option_paths = supported_runtime_option_paths
         mapping.updated_at = now
 
         try:

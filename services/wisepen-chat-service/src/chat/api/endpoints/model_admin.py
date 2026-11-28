@@ -260,6 +260,7 @@ async def bind_system_model_provider(
         input_billing_ratio=Decimal(req.input_billing_ratio),
         cached_input_billing_ratio=Decimal(req.cached_input_billing_ratio),
         output_billing_ratio=Decimal(req.output_billing_ratio),
+        supported_runtime_option_paths=req.supported_runtime_option_paths,
         is_preferred=req.is_preferred,
         is_active=req.is_active,
     )
