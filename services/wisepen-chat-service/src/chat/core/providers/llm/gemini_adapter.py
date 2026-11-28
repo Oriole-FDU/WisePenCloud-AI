@@ -26,6 +26,14 @@ class GeminiAdapter(LLMProvider):
     def provider_type(self) -> ProviderType:
         return ProviderType.GOOGLE
 
+    @property
+    def display_name(self) -> str:
+        return "Google GenAI"
+
+    @property
+    def desc(self) -> str:
+        return "通过 Google GenAI API 调用 Gemini 系列模型时使用此提供者"
+
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {
             "schema_version": 1,

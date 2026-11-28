@@ -24,6 +24,14 @@ class AnthropicAdapter(LLMProvider):
     def provider_type(self) -> ProviderType:
         return ProviderType.ANTHROPIC
 
+    @property
+    def display_name(self) -> str:
+        return "Anthropic Messages API"
+
+    @property
+    def desc(self) -> str:
+        return "通过 Anthropic Messages API 调用 Claude 系列模型时使用此提供者"
+
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {
             "schema_version": 1,

@@ -13,10 +13,12 @@ from chat.api.schemas.model import (
     DeleteUserModelRequest,
     DeleteUserProviderRequest,
     ListModelsResponse,
+    ListProviderTypesResponse,
     ListUserProvidersResponse,
     ModelProviderMappingResponse,
     ModelResponse,
     ProviderResponse,
+    ProviderTypeResponse,
     UnbindModelProviderRequest,
     UpdateUserModelRequest,
     UpdateUserProviderRequest,
@@ -161,6 +163,37 @@ async def list_available_models(
 
 
 @router.get(
+    "/listProviderTypes",
+    response_model=R[ListProviderTypesResponse],
+    summary="查询可选 Provider 类型",
+    description="""
+- 用途：在创建 Provider 前查询后端实际支持的 Provider 类型，以及指导用户选择的名称、说明和完整运行时参数目录。
+- 请求：无业务请求参数，用户身份来自请求上下文。
+- 约束：当前用户必须已登录。
+- 处理：根据当前注册的 LLM Provider adapter 生成类型目录；runtime_options_manifest 未按任何模型映射裁剪。
+- 失败：未登录 -> PermissionErrorCode.NOT_LOGIN。
+- 响应：返回可选 Provider 类型列表。
+""",
+)
+@inject
+async def list_provider_types(
+    _user_id: str = Depends(require_login),
+    llm_provider_resolver: LLMProviderResolver = Depends(Provide[Container.llm_provider_resolver]),
+):
+    return R.success(data=ListProviderTypesResponse(
+        provider_types=[
+            ProviderTypeResponse(
+                type=item.provider_type,
+                display_name=item.display_name,
+                desc=item.desc,
+                runtime_options_manifest=item.runtime_options_manifest,
+            )
+            for item in llm_provider_resolver.provider_type_catalog()
+        ],
+    ))
+
+
+@router.get(
     "/listUserProviders",
     response_model=R[ListUserProvidersResponse],
     summary="查询用户 Provider",
@@ -168,7 +201,7 @@ async def list_available_models(
 - 用途：查询当前用户维护的个人 LLM Provider 列表。
 - 请求：无业务请求参数，用户身份来自请求上下文。
 - 约束：当前用户必须已登录。
-- 处理：读取当前用户的 Provider 并返回脱敏后的 API Key 指纹；不返回明文 API Key。
+- 处理：读取当前用户的 Provider 并返回脱敏后的 API Key 指纹；不返回明文 API Key。Provider 类型目录由 listProviderTypes 提供。
 - 失败：未登录 -> PermissionErrorCode.NOT_LOGIN。
 - 响应：返回当前用户 Provider 列表。
 """,

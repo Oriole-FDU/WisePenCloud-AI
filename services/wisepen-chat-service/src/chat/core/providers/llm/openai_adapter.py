@@ -43,6 +43,14 @@ class OpenAIAdapter(LLMProvider):
     def provider_type(self) -> ProviderType:
         return ProviderType.OPENAI
 
+    @property
+    def display_name(self) -> str:
+        return "OpenAI Responses API"
+
+    @property
+    def desc(self) -> str:
+        return "通过 OpenAI Responses API 调用 GPT 和 o 系列模型时使用此提供者"
+
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {
             "schema_version": 1,

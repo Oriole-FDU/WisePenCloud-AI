@@ -20,6 +20,17 @@ class ProviderResponse(BaseModel):
     billable_tokens: int
 
 
+class ProviderTypeResponse(BaseModel):
+    type: ProviderType
+    display_name: str
+    desc: str
+    runtime_options_manifest: Dict = Field(default_factory=dict)
+
+
+class ListProviderTypesResponse(BaseModel):
+    provider_types: List[ProviderTypeResponse] = Field(default_factory=list)
+
+
 class ModelProviderMappingResponse(BaseModel):
     model_id: str
     provider_id: str

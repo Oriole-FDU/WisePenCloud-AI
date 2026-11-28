@@ -96,6 +96,18 @@ class LLMProvider(ABC):
     def provider_type(self) -> ProviderType:
         pass
 
+    @property
+    @abstractmethod
+    def display_name(self) -> str:
+        """前端展示的 Provider 类型名称。"""
+        pass
+
+    @property
+    @abstractmethod
+    def desc(self) -> str:
+        """指导用户选择 Provider 类型的说明。"""
+        pass
+
     def supports_tools(self) -> bool:
         return True
 

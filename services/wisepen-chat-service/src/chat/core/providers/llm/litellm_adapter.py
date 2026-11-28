@@ -44,6 +44,14 @@ class LiteLLMAdapter(LLMProvider, TextCompletionProvider):
     def provider_type(self) -> ProviderType:
         return ProviderType.LITELLM_OPENAI_COMPATIBLE
 
+    @property
+    def display_name(self) -> str:
+        return "OpenAI 兼容接口"
+
+    @property
+    def desc(self) -> str:
+        return "接入提供 OpenAI-compatible Chat Completions API 的第三方服务或自部署模型时使用此提供者"
+
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {
             "schema_version": 1,

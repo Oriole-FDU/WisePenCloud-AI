@@ -24,6 +24,14 @@ class QwenAdapter(LLMProvider):
     def provider_type(self) -> ProviderType:
         return ProviderType.ALIBABA
 
+    @property
+    def display_name(self) -> str:
+        return "阿里云 DashScope API"
+
+    @property
+    def desc(self) -> str:
+        return "通过阿里云百炼官方 DashScope API 调用通义千问系列模型时使用此提供者"
+
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {
             "schema_version": 1,
