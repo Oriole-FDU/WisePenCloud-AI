@@ -4,16 +4,22 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 from openai import AsyncOpenAI
 
 from chat.domain.entities import ChatMessage, Role
-from chat.domain.entities.provider import ProviderType
+from chat.domain.entities.model import ModelFamily
+from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.error_codes import ChatErrorCode
-from chat.domain.interfaces import LLMProvider
+from chat.domain.interfaces import FetchedModel, LLMProvider
 from chat.domain.interfaces.llm import LLMEventType, LLMStreamEvent, TokenUsage, TokenUsageSource
 from chat.domain.entities.message import ToolCallMessage
 from chat.domain.repositories.model_repo import ModelRequestInfo
 from common.core.exceptions import ServiceException
 from common.logger import error
 
-from .utils import dump_provider_value, json_object, without_none
+from .utils import (
+    dump_provider_value,
+    fetch_openai_compatible_models,
+    json_object,
+    without_none,
+)
 
 
 def _dump_openai_output_item(value: Any) -> Any:
@@ -50,6 +56,20 @@ class OpenAIAdapter(LLMProvider):
     @property
     def desc(self) -> str:
         return "通过 OpenAI Responses API 调用 GPT 和 o 系列模型时使用此提供者"
+
+    @property
+    def default_model_family(self) -> ModelFamily:
+        return ModelFamily.GPT
+
+    @property
+    def supports_model_fetch(self) -> bool:
+        return True
+
+    async def fetch_models(self, provider: Provider) -> list[FetchedModel]:
+        return await fetch_openai_compatible_models(
+            api_key=provider.api_key,
+            base_url=provider.base_url,
+        )
 
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {

@@ -151,6 +151,16 @@ class ModelRepository(ABC):
     ) -> Model: pass
 
     @abstractmethod
+    async def import_provider_models(
+        self,
+        provider_id: PydanticObjectId,
+        models: List[tuple[str, Model]],
+        owner_user_id: str,
+    ) -> tuple[List[Model], int]:
+        """批量导入用户模型并创建 Provider 映射，返回新模型和跳过数"""
+        pass
+
+    @abstractmethod
     async def update_model(
         self,
         model_id: PydanticObjectId,

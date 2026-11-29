@@ -11,6 +11,7 @@ from chat.domain.entities.provider import Provider, ProviderScope, ProviderType
 from chat.domain.error_codes import ChatErrorCode
 from chat.domain.repositories.model_repo import ModelInfo, ModelRepository, ModelRequestInfo
 from common.core.exceptions import ServiceException
+from common.logger import error
 
 
 class MongoModelRepository(ModelRepository):
@@ -111,6 +112,90 @@ class MongoModelRepository(ModelRepository):
             raise ServiceException(ChatErrorCode.MODEL_ALREADY_EXISTS)
 
         return model
+
+    async def import_provider_models(
+        self,
+        provider_id: PydanticObjectId,
+        models: List[tuple[str, Model]],
+        owner_user_id: str,
+    ) -> tuple[List[Model], int]:
+        """批量创建用户模型及其 Provider 映射，并返回创建项与幂等跳过数"""
+        # 导入只允许绑定当前用户自己的 Provider
+        provider = await Provider.find_one(
+            Provider.id == provider_id,
+            Provider.scope == ProviderScope.USER,
+            Provider.owner_user_id == owner_user_id,
+        )
+        if provider is None:
+            raise ServiceException(ChatErrorCode.PROVIDER_NOT_FOUND)
+
+        # 已存在相同 Provider 侧模型名的映射视为已导入
+        # 重复请求直接跳过
+        existing_mappings = await ModelProviderMapping.find(
+            ModelProviderMapping.provider_id == provider_id,
+            ModelProviderMapping.owner_user_id == owner_user_id,
+        ).to_list()
+        existing_provider_model_names = {
+            mapping.provider_model_name
+            for mapping in existing_mappings
+        }
+        pending_models = [
+            item
+            for item in models
+            if item[0] not in existing_provider_model_names
+        ]
+        skipped_count = len(models) - len(pending_models)
+        if not pending_models:
+            return [], skipped_count
+
+        # 写入前一次性检查展示名
+        # 避免批处理中途才发现唯一键冲突
+        display_names = [model.display_name for _, model in pending_models]
+        if len(display_names) != len(set(display_names)):
+            raise ServiceException(ChatErrorCode.MODEL_ALREADY_EXISTS)
+        conflicting_model = await Model.find_one({
+            "scope": ModelScope.USER.value,
+            "owner_user_id": owner_user_id,
+            "display_name": {"$in": display_names},
+        })
+        if conflicting_model is not None:
+            raise ServiceException(ChatErrorCode.MODEL_ALREADY_EXISTS)
+
+        # 每个候选需要同时创建 Model 和 Mapping，任一步失败都回滚本批新建模型
+        created_models: List[Model] = []
+        try:
+            for provider_model_name, model in pending_models:
+                created_model = await self.create_model(
+                    model,
+                    ModelScope.USER,
+                    owner_user_id,
+                )
+                created_models.append(created_model)
+                await self.bind_model_to_provider(
+                    created_model.id,
+                    provider_id,
+                    provider_model_name,
+                    owner_user_id=owner_user_id,
+                )
+        except Exception:
+            # 失败时补偿删除本批新建数据
+            for created_model in reversed(created_models):
+                try:
+                    await self.delete_model(
+                        created_model.id,
+                        ModelScope.USER,
+                        owner_user_id,
+                    )
+                except Exception as cleanup_exc:
+                    error(
+                        "imported provider model rollback failed.",
+                        model_id=str(created_model.id),
+                        provider_id=str(provider_id),
+                        exc=cleanup_exc,
+                    )
+            raise
+
+        return created_models, skipped_count
 
     async def update_model(
         self,

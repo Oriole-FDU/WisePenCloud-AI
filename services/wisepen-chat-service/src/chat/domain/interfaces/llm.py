@@ -4,7 +4,8 @@ from enum import Enum
 from typing import AsyncGenerator, List, Dict, Optional, Any
 from chat.domain.entities import ChatMessage
 from chat.domain.entities.message import ToolCallMessage
-from chat.domain.entities.provider import ProviderType
+from chat.domain.entities.model import ModelFamily
+from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.entities.token_usage import TokenUsageSource
 from chat.domain.repositories.model_repo import ModelRequestInfo
 
@@ -55,6 +56,21 @@ class LLMCompletionResult:
     usage: TokenUsage
     raw: Any = None
 
+
+@dataclass(frozen=True)
+class FetchedModel:
+    """Provider 模型目录返回的原始元数据，None 表示远端未提供该字段"""
+
+    provider_model_name: str
+    display_name: str | None = None
+    model_family: ModelFamily | None = None
+    support_thinking: bool | None = None
+    support_vision: bool | None = None
+    support_tools: bool | None = None
+    context_window_tokens: int | None = None
+    max_output_tokens: int | None = None
+
+
 class LLMEventType(str, Enum):
     TEXT_DELTA = "TEXT_DELTA"
     REASONING_DELTA = "REASONING_DELTA"
@@ -75,22 +91,6 @@ class LLMStreamEvent:
     response_id: str | None = None
 
 class LLMProvider(ABC):
-    @staticmethod
-    def empty_runtime_options_manifest() -> dict[str, Any]:
-        return {
-            "schema_version": 1,
-            "json_schema": {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {},
-            },
-            "defaults": {},
-            "ui_schema": {
-                "order": [],
-                "fields": {},
-            },
-        }
-
     @property
     @abstractmethod
     def provider_type(self) -> ProviderType:
@@ -108,11 +108,26 @@ class LLMProvider(ABC):
         """指导用户选择 Provider 类型的说明。"""
         pass
 
+    @property
+    def default_model_family(self) -> ModelFamily:
+        """从该 Provider 导入模型时使用的协议族"""
+        return ModelFamily.GENERIC
+
     def supports_tools(self) -> bool:
         return True
 
+    @abstractmethod
     def runtime_options_manifest(self) -> dict[str, Any]:
-        return self.empty_runtime_options_manifest()
+        pass
+
+    @property
+    def supports_model_fetch(self) -> bool:
+        """是否支持使用 Provider 配置拉取远端模型目录"""
+        return False
+
+    async def fetch_models(self, provider: Provider) -> list[FetchedModel]:
+        """返回 Provider 侧可供用户选择的模型及远端明确提供的元数据"""
+        raise NotImplementedError
 
     @abstractmethod
     async def stream_chat_completion(

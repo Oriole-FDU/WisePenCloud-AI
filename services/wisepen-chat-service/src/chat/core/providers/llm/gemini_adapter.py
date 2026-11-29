@@ -6,9 +6,10 @@ from google import genai
 from google.genai import types
 
 from chat.domain.entities import ChatMessage, Role
-from chat.domain.entities.provider import ProviderType
+from chat.domain.entities.model import ModelFamily
+from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.error_codes import ChatErrorCode
-from chat.domain.interfaces import LLMProvider
+from chat.domain.interfaces import FetchedModel, LLMProvider
 from chat.domain.interfaces.llm import LLMEventType, LLMStreamEvent, TokenUsage, TokenUsageSource
 from chat.domain.entities.message import ToolCallMessage
 from chat.domain.repositories.model_repo import ModelRequestInfo
@@ -33,6 +34,70 @@ class GeminiAdapter(LLMProvider):
     @property
     def desc(self) -> str:
         return "通过 Google GenAI API 调用 Gemini 系列模型时使用此提供者"
+
+    @property
+    def default_model_family(self) -> ModelFamily:
+        return ModelFamily.GEMINI
+
+    @property
+    def supports_model_fetch(self) -> bool:
+        return True
+
+    async def fetch_models(self, provider: Provider) -> list[FetchedModel]:
+        client_kwargs: dict[str, Any] = {"api_key": provider.api_key}
+        if provider.base_url:
+            client_kwargs["http_options"] = types.HttpOptions(base_url=provider.base_url)
+        client = genai.Client(**client_kwargs)
+        async_client = client.aio
+        try:
+            pager = await async_client.models.list()
+            models: list[FetchedModel] = []
+            async for model in pager:
+                supported_actions = read_provider_value(model, "supported_actions", []) or []
+                if "generateContent" not in supported_actions:
+                    continue
+                model_name = read_provider_value(model, "name")
+                if not model_name:
+                    continue
+                thinking = read_provider_value(model, "thinking")
+                modalities = (
+                    read_provider_value(model, "input_modalities")
+                    or read_provider_value(model, "supported_input_modalities")
+                )
+                input_token_limit = read_provider_value(model, "input_token_limit")
+                output_token_limit = read_provider_value(model, "output_token_limit")
+                models.append(
+                    FetchedModel(
+                        provider_model_name=str(model_name).removeprefix("models/"),
+                        display_name=read_provider_value(model, "display_name"),
+                        support_thinking=(
+                            thinking if isinstance(thinking, bool) else None
+                        ),
+                        support_vision=(
+                            any(
+                                str(modality).lower() == "image"
+                                for modality in modalities
+                            )
+                            if isinstance(modalities, list) else None
+                        ),
+                        context_window_tokens=(
+                            int(input_token_limit)
+                            if input_token_limit is not None
+                            and int(input_token_limit) > 0 else None
+                        ),
+                        max_output_tokens=(
+                            int(output_token_limit)
+                            if output_token_limit is not None
+                            and int(output_token_limit) > 0 else None
+                        ),
+                    )
+                )
+            return models
+        finally:
+            try:
+                await async_client.aclose()
+            finally:
+                client.close()
 
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {

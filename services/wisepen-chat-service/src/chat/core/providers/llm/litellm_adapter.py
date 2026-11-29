@@ -6,9 +6,9 @@ import litellm
 from chat.core.config.app_settings import settings
 from chat.core.config.bootstrap_settings import bootstrap_settings
 from chat.domain.entities import ChatMessage, Role
-from chat.domain.entities.provider import ProviderType
+from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.error_codes import ChatErrorCode
-from chat.domain.interfaces import LLMProvider
+from chat.domain.interfaces import FetchedModel, LLMProvider
 from chat.domain.interfaces.llm import (
     LLMCompletionResult,
     LLMEventType,
@@ -21,7 +21,11 @@ from chat.domain.entities.message import ToolCallMessage
 from chat.domain.repositories.model_repo import ModelRequestInfo
 from common.core.exceptions import ServiceException
 
-from .utils import json_object, read_provider_value
+from .utils import (
+    fetch_openai_compatible_models,
+    json_object,
+    read_provider_value,
+)
 
 litellm.telemetry = False
 
@@ -51,6 +55,16 @@ class LiteLLMAdapter(LLMProvider, TextCompletionProvider):
     @property
     def desc(self) -> str:
         return "接入提供 OpenAI-compatible Chat Completions API 的第三方服务或自部署模型时使用此提供者"
+
+    @property
+    def supports_model_fetch(self) -> bool:
+        return True
+
+    async def fetch_models(self, provider: Provider) -> list[FetchedModel]:
+        return await fetch_openai_compatible_models(
+            api_key=provider.api_key or self._default_api_key,
+            base_url=provider.base_url or self._default_api_base,
+        )
 
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {

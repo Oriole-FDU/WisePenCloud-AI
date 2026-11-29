@@ -17,6 +17,8 @@ class ChatErrorCode(IErrorCode):
     PROVIDER_ALREADY_EXISTS = (40012, "供应商已存在")
     PROVIDER_IN_USE = (40013, "供应商仍被模型使用")
     PROVIDER_FORBIDDEN = (40014, "无权访问该供应商")
+    PROVIDER_MODEL_FETCH_UNSUPPORTED = (40015, "该供应商不支持拉取模型目录")
+    PROVIDER_MODEL_FETCH_FAILED = (40016, "拉取供应商模型目录失败")
 
     # --- 模型相关 ---
     MODEL_NOT_FOUND = (40021, "模型不存在")

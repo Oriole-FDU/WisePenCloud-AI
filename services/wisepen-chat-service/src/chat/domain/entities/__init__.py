@@ -5,7 +5,7 @@ from .message import (
 )
 from .session import AttachmentRef, ChatSession, ResourceAttachmentRef, TemporaryAttachmentRef, SessionStatus
 from .file_storage import StorageRecord, UploadInitResponse
-from .model import ModelFamily, ModelScope, Model, ModelProviderMapping
+from .model import ModelFamily, ModelMetadata, ModelScope, Model, ModelProviderMapping
 from .provider import Provider, ProviderScope, ProviderType
 from .resource import ResourceItemInfo, ResourcePermission
 from .skill import Skill, SkillMeta, SkillAssetMeta
@@ -20,7 +20,7 @@ __all__ = [
     "EndReason", "MessageAgentInfo", "ToolResultStatus",
     "AttachmentRef", "ChatSession", "ResourceAttachmentRef", "TemporaryAttachmentRef", "SessionStatus",
     "StorageRecord", "UploadInitResponse",
-    "ModelFamily", "ModelScope", "Model", "ModelProviderMapping",
+    "ModelFamily", "ModelMetadata", "ModelScope", "Model", "ModelProviderMapping",
     "Provider", "ProviderScope", "ProviderType",
     "ResourceItemInfo", "ResourcePermission",
     "Skill", "SkillMeta", "SkillAssetMeta",

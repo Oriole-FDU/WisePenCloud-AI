@@ -2,17 +2,25 @@ import uuid
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import dashscope
+import httpx
 
 from chat.domain.entities import ChatMessage, Role
-from chat.domain.entities.provider import ProviderType
+from chat.domain.entities.model import ModelFamily
+from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.error_codes import ChatErrorCode
-from chat.domain.interfaces import LLMProvider
+from chat.domain.interfaces import FetchedModel, LLMProvider
 from chat.domain.interfaces.llm import LLMEventType, LLMStreamEvent, TokenUsage, TokenUsageSource
 from chat.domain.entities.message import ToolCallMessage
 from chat.domain.repositories.model_repo import ModelRequestInfo
 from common.core.exceptions import ServiceException
 
 from .utils import json_object, read_provider_value, without_none
+
+_DASHSCOPE_MODEL_API_BASE_URL = "https://dashscope.aliyuncs.com/api/v1"
+
+
+def _positive_int(value: Any) -> int | None:
+    return int(value) if value is not None and int(value) > 0 else None
 
 
 class QwenAdapter(LLMProvider):
@@ -31,6 +39,108 @@ class QwenAdapter(LLMProvider):
     @property
     def desc(self) -> str:
         return "通过阿里云百炼官方 DashScope API 调用通义千问系列模型时使用此提供者"
+
+    @property
+    def default_model_family(self) -> ModelFamily:
+        return ModelFamily.QWEN
+
+    @property
+    def supports_model_fetch(self) -> bool:
+        return True
+
+    async def fetch_models(self, provider: Provider) -> list[FetchedModel]:
+        base_url = (provider.base_url or _DASHSCOPE_MODEL_API_BASE_URL).rstrip("/")
+        url = base_url if base_url.endswith("/models") else f"{base_url}/models"
+        headers = {"Authorization": f"Bearer {provider.api_key}"}
+        models: list[FetchedModel] = []
+        seen: set[str] = set()
+        page_size = 100
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            for page_no in range(1, 101):
+                response = await client.get(
+                    url,
+                    headers=headers,
+                    params={
+                        "page_no": page_no,
+                        "page_size": page_size,
+                        "capabilities": "TG",
+                        "providers": "qwen",
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict):
+                    raise ValueError("DashScope model catalog returned an invalid response")
+                if payload.get("success") is False:
+                    raise RuntimeError("DashScope model catalog request was rejected")
+
+                output = payload.get("output")
+                if isinstance(payload.get("data"), list):
+                    items = payload["data"]
+                elif isinstance(output, dict):
+                    items = (
+                        output.get("models")
+                        or output.get("data")
+                        or output.get("model_list")
+                        or []
+                    )
+                elif output is None:
+                    raise ValueError("DashScope model catalog response has no model list")
+                else:
+                    items = []
+
+                new_count = 0
+                for item in items:
+                    model_name = (
+                        read_provider_value(item, "id")
+                        or read_provider_value(item, "model")
+                        or read_provider_value(item, "name")
+                    )
+                    if not model_name:
+                        continue
+                    model_name = str(model_name).removeprefix("models/")
+                    if model_name in seen: continue
+                    seen.add(model_name)
+                    capabilities = read_provider_value(item, "capabilities")
+                    features = read_provider_value(item, "features")
+                    model_info = read_provider_value(item, "model_info")
+                    models.append(
+                        FetchedModel(
+                            provider_model_name=model_name,
+                            display_name=read_provider_value(item, "name"),
+                            model_family=ModelFamily.QWEN,
+                            support_thinking=(
+                                "Reasoning" in capabilities
+                                if isinstance(capabilities, list) else None
+                            ),
+                            support_vision=(
+                                "VU" in capabilities
+                                if isinstance(capabilities, list) else None
+                            ),
+                            support_tools=(
+                                "function-calling" in features
+                                if isinstance(features, list) else None
+                            ),
+                            context_window_tokens=_positive_int(
+                                read_provider_value(model_info, "context_window")
+                            ),
+                            max_output_tokens=_positive_int(
+                                read_provider_value(model_info, "max_output_tokens")
+                            ),
+                        )
+                    )
+                    new_count += 1
+
+                total = read_provider_value(output, "total") if output else None
+                if not items or new_count == 0:
+                    break
+                if total is not None and len(models) >= int(total):
+                    break
+                if total is None and len(items) < page_size:
+                    break
+
+        return models
 
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {

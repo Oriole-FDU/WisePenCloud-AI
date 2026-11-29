@@ -4,7 +4,7 @@ from enum import Enum
 from typing import List, Optional
 
 from beanie import DecimalAnnotation, Document, PydanticObjectId
-from pydantic import Field
+from pydantic import BaseModel, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 class ModelScope(str, Enum):
@@ -19,23 +19,25 @@ class ModelFamily(str, Enum):
     GENERIC = "GENERIC"
 
 
-class Model(Document):
-    """
-    模型配置，前端可见的模型元信息
-    """
+class ModelMetadata(BaseModel):
+    """模型定义与远端候选共同使用的配置字段"""
+
     display_name: str = Field(..., description="展示名称（如 GPT-4o）")
-
-    scope: ModelScope = Field(default=ModelScope.SYSTEM, description="模型作用域")
-    owner_user_id: Optional[str] = Field(default=None, description="USER 作用域下的归属用户 ID")
-
     model_family: ModelFamily = Field(default=ModelFamily.GENERIC, description="模型协议族")
-
     support_thinking: bool = Field(default=False, description="是否支持深度思考")
     support_vision: bool = Field(default=False, description="是否支持视觉输入")
     support_tools: bool = Field(default=True, description="是否支持 tool calling")
-
     context_window_tokens: Optional[int] = Field(default=None, description="上下文窗口 token 上限")
     max_output_tokens: Optional[int] = Field(default=None, description="最大输出 token 数")
+
+
+class Model(Document, ModelMetadata):
+    """
+    模型配置，前端可见的模型元信息
+    """
+
+    scope: ModelScope = Field(default=ModelScope.SYSTEM, description="模型作用域")
+    owner_user_id: Optional[str] = Field(default=None, description="USER 作用域下的归属用户 ID")
 
     is_active: bool = Field(default=True, description="是否启用")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

@@ -4,15 +4,16 @@ from anthropic import AsyncAnthropic
 
 from chat.core.config.app_settings import settings
 from chat.domain.entities import ChatMessage, Role
-from chat.domain.entities.provider import ProviderType
+from chat.domain.entities.model import ModelFamily
+from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.error_codes import ChatErrorCode
-from chat.domain.interfaces import LLMProvider
+from chat.domain.interfaces import FetchedModel, LLMProvider
 from chat.domain.interfaces.llm import LLMEventType, LLMStreamEvent, TokenUsage
 from chat.domain.entities.message import ToolCallMessage
 from chat.domain.repositories.model_repo import ModelRequestInfo
 from common.core.exceptions import ServiceException
 
-from .utils import dump_provider_value, without_none
+from .utils import dump_provider_value, read_provider_value, without_none
 
 
 class AnthropicAdapter(LLMProvider):
@@ -31,6 +32,64 @@ class AnthropicAdapter(LLMProvider):
     @property
     def desc(self) -> str:
         return "通过 Anthropic Messages API 调用 Claude 系列模型时使用此提供者"
+
+    @property
+    def default_model_family(self) -> ModelFamily:
+        return ModelFamily.CLAUDE
+
+    @property
+    def supports_model_fetch(self) -> bool:
+        return True
+
+    async def fetch_models(self, provider: Provider) -> list[FetchedModel]:
+        kwargs: dict[str, Any] = {"api_key": provider.api_key}
+        if provider.base_url:
+            kwargs["base_url"] = provider.base_url
+        client = AsyncAnthropic(**kwargs)
+        try:
+            models: list[FetchedModel] = []
+            async for model in client.models.list(limit=1000):
+                model_id = read_provider_value(model, "id")
+                if not model_id:
+                    continue
+                capabilities = read_provider_value(model, "capabilities")
+                thinking_supported = read_provider_value(
+                    read_provider_value(capabilities, "thinking"),
+                    "supported",
+                )
+                vision_supported = read_provider_value(
+                    read_provider_value(capabilities, "image_input"),
+                    "supported",
+                )
+                max_input_tokens = read_provider_value(model, "max_input_tokens")
+                max_tokens = read_provider_value(model, "max_tokens")
+                models.append(
+                    FetchedModel(
+                        provider_model_name=str(model_id),
+                        display_name=read_provider_value(model, "display_name"),
+                        support_thinking=(
+                            thinking_supported
+                            if isinstance(thinking_supported, bool) else None
+                        ),
+                        support_vision=(
+                            vision_supported
+                            if isinstance(vision_supported, bool) else None
+                        ),
+                        context_window_tokens=(
+                            int(max_input_tokens)
+                            if max_input_tokens is not None
+                            and int(max_input_tokens) > 0 else None
+                        ),
+                        max_output_tokens=(
+                            int(max_tokens)
+                            if max_tokens is not None
+                            and int(max_tokens) > 0 else None
+                        ),
+                    )
+                )
+            return models
+        finally:
+            await client.close()
 
     def runtime_options_manifest(self) -> dict[str, Any]:
         return {

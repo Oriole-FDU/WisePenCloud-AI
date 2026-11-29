@@ -1,8 +1,8 @@
 from typing import Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from chat.domain.entities.model import ModelFamily, ModelScope
+from chat.domain.entities.model import ModelFamily, ModelMetadata, ModelScope
 from chat.domain.entities.provider import ProviderScope, ProviderType
 
 
@@ -25,6 +25,7 @@ class ProviderTypeResponse(BaseModel):
     display_name: str
     desc: str
     runtime_options_manifest: Dict = Field(default_factory=dict)
+    supports_model_fetch: bool = False
 
 
 class ListProviderTypesResponse(BaseModel):
@@ -46,16 +47,9 @@ class ModelProviderMappingResponse(BaseModel):
     priority: int
 
 
-class ModelResponse(BaseModel):
+class ModelResponse(ModelMetadata):
     id: str
     scope: ModelScope
-    display_name: str
-    model_family: ModelFamily
-    support_thinking: bool
-    support_vision: bool
-    support_tools: bool
-    context_window_tokens: Optional[int] = None
-    max_output_tokens: Optional[int] = None
     is_active: bool
     mappings: List[ModelProviderMappingResponse] | None = Field(default_factory=list)
 
@@ -93,14 +87,62 @@ class UpdateUserProviderRequest(BaseModel):
 class DeleteUserProviderRequest(BaseModel):
     provider_id: str
 
-class CreateUserModelRequest(BaseModel):
+
+class FetchProviderModelsRequest(BaseModel):
+    provider_id: str
+
+
+class FetchedProviderModel(ModelMetadata):
+    provider_model_name: str
+    remote_fields: List[str] = Field(default_factory=list)
+    catalog_fields: List[str] = Field(default_factory=list)
+    already_imported: bool = False
+    imported_model_id: Optional[str] = None
+
+
+class FetchProviderModelsResponse(BaseModel):
+    models: List[FetchedProviderModel] = Field(default_factory=list)
+
+
+class ImportProviderModel(ModelMetadata):
+    provider_model_name: str
+    context_window_tokens: Optional[int] = Field(default=None, gt=0)
+    max_output_tokens: Optional[int] = Field(default=None, gt=0)
+
+    @field_validator("provider_model_name", "display_name")
+    @classmethod
+    def validate_non_empty_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("model name must not be blank")
+        return value
+
+
+class ImportProviderModelsRequest(BaseModel):
+    provider_id: str
+    models: List[ImportProviderModel] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_unique_models(self):
+        provider_model_names = [model.provider_model_name for model in self.models]
+        if len(provider_model_names) != len(set(provider_model_names)):
+            raise ValueError("provider_model_name must be unique")
+        return self
+
+
+class ImportedProviderModelResponse(BaseModel):
+    id: str
     display_name: str
-    model_family: ModelFamily = ModelFamily.GENERIC
-    support_thinking: bool = False
-    support_vision: bool = False
-    support_tools: bool = True
-    context_window_tokens: Optional[int] = None
-    max_output_tokens: Optional[int] = None
+
+
+class ImportProviderModelsResponse(BaseModel):
+    created_count: int = 0
+    skipped_count: int = 0
+    models: List[ImportedProviderModelResponse] = Field(default_factory=list)
+
+
+class CreateUserModelRequest(ModelMetadata):
+    pass
 
 
 class UpdateUserModelRequest(BaseModel):

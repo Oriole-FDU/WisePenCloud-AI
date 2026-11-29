@@ -12,6 +12,12 @@ from chat.api.schemas.model import (
     CreateUserProviderRequest,
     DeleteUserModelRequest,
     DeleteUserProviderRequest,
+    FetchProviderModelsRequest,
+    FetchProviderModelsResponse,
+    FetchedProviderModel,
+    ImportProviderModelsRequest,
+    ImportProviderModelsResponse,
+    ImportedProviderModelResponse,
     ListModelsResponse,
     ListProviderTypesResponse,
     ListUserProvidersResponse,
@@ -170,7 +176,7 @@ async def list_available_models(
 - 用途：在创建 Provider 前查询后端实际支持的 Provider 类型，以及指导用户选择的名称、说明和完整运行时参数目录。
 - 请求：无业务请求参数，用户身份来自请求上下文。
 - 约束：当前用户必须已登录。
-- 处理：根据当前注册的 LLM Provider adapter 生成类型目录；runtime_options_manifest 未按任何模型映射裁剪。
+- 处理：根据当前注册的 LLM Provider adapter 生成类型目录；runtime_options_manifest 未按任何模型映射裁剪；supports_model_fetch 表示该类型是否实现远端模型目录拉取。
 - 失败：未登录 -> PermissionErrorCode.NOT_LOGIN。
 - 响应：返回可选 Provider 类型列表。
 """,
@@ -187,6 +193,7 @@ async def list_provider_types(
                 display_name=item.display_name,
                 desc=item.desc,
                 runtime_options_manifest=item.runtime_options_manifest,
+                supports_model_fetch=item.supports_model_fetch,
             )
             for item in llm_provider_resolver.provider_type_catalog()
         ],
@@ -214,6 +221,117 @@ async def list_user_providers(
     providers = await provider_repo.list_providers(ProviderScope.USER, user_id)
     return R.success(data=ListUserProvidersResponse(
         providers=[to_provider_response(provider) for provider in providers],
+    ))
+
+
+@router.post(
+    "/fetchProviderModels",
+    response_model=R[FetchProviderModelsResponse],
+    status_code=200,
+    summary="拉取 Provider 模型候选",
+    description="""
+- 用途：从当前用户指定 Provider 的远端模型目录拉取可供导入的候选项。
+- 请求：provider_id 指定用户 Provider。
+- 约束：当前用户必须已登录；Provider 必须属于当前用户；Provider 类型必须支持模型目录拉取。
+- 处理：只读取远端目录，不写数据库；模型配置按远端元数据、本地常见模型目录、系统默认值的顺序补全，remote_fields 和 catalog_fields 标明字段来源；已有映射会标记为已导入。
+- 失败：未登录 -> PermissionErrorCode.NOT_LOGIN；Provider 不存在 -> ChatErrorCode.PROVIDER_NOT_FOUND；类型不支持 -> ChatErrorCode.PROVIDER_MODEL_FETCH_UNSUPPORTED；远端请求失败 -> ChatErrorCode.PROVIDER_MODEL_FETCH_FAILED。
+- 响应：返回 Provider 模型候选列表。
+""",
+)
+@inject
+async def fetch_provider_models(
+    req: FetchProviderModelsRequest,
+    user_id: str = Depends(require_login),
+    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    provider_repo: ProviderRepository = Depends(Provide[Container.provider_repo]),
+    llm_provider_resolver: LLMProviderResolver = Depends(Provide[Container.llm_provider_resolver]),
+):
+    provider_id = PydanticObjectId(req.provider_id)
+    provider = await provider_repo.get_provider(provider_id, ProviderScope.USER, user_id)
+    fetched_models = await llm_provider_resolver.fetch_models(provider)
+    imported_infos = await model_repo.list_models_by_provider_id(
+        provider_id,
+        only_system_model=False,
+        owner_user_id=user_id,
+    )
+    imported_by_name = {
+        mapping.provider_model_name: info.model
+        for info in imported_infos
+        for mapping in info.mappings
+    }
+
+    return R.success(data=FetchProviderModelsResponse(
+        models=[
+            FetchedProviderModel(
+                **fetched_model.metadata.model_dump(),
+                provider_model_name=fetched_model.provider_model_name,
+                remote_fields=list(fetched_model.remote_fields),
+                catalog_fields=list(fetched_model.catalog_fields),
+                already_imported=(
+                    fetched_model.provider_model_name in imported_by_name
+                ),
+                imported_model_id=(
+                    str(imported_by_name[fetched_model.provider_model_name].id)
+                    if fetched_model.provider_model_name in imported_by_name else None
+                ),
+            )
+            for fetched_model in fetched_models
+        ],
+    ))
+
+
+@router.post(
+    "/importProviderModels",
+    response_model=R[ImportProviderModelsResponse],
+    status_code=200,
+    summary="批量导入 Provider 模型",
+    description="""
+- 用途：将前端选中的远端模型批量导入为当前用户模型并绑定指定 Provider。
+- 请求：provider_id 指定用户 Provider；models 包含远端模型名、展示名及前端确认后的模型配置字段。
+- 约束：当前用户必须已登录；Provider 必须属于当前用户；同一请求中的远端模型名不能重复。
+- 处理：使用前端确认的模型配置批量创建 Model 与 Mapping，失败时回滚本批已创建数据；已有相同 provider_id + provider_model_name 的项幂等跳过；不覆盖、停用或删除已有模型。
+- 失败：未登录 -> PermissionErrorCode.NOT_LOGIN；Provider 不存在 -> ChatErrorCode.PROVIDER_NOT_FOUND；展示名冲突 -> ChatErrorCode.MODEL_ALREADY_EXISTS；请求参数校验失败 -> ResultCode.PARAM_ERROR。
+- 响应：返回创建数、跳过数及新建模型摘要。
+""",
+)
+@inject
+async def import_provider_models(
+    req: ImportProviderModelsRequest,
+    user_id: str = Depends(require_login),
+    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    provider_repo: ProviderRepository = Depends(Provide[Container.provider_repo]),
+):
+    provider_id = PydanticObjectId(req.provider_id)
+    await provider_repo.get_provider(provider_id, ProviderScope.USER, user_id)
+    imported_models, skipped_count = await model_repo.import_provider_models(
+        provider_id=provider_id,
+        models=[
+            (
+                item.provider_model_name,
+                Model(
+                    display_name=item.display_name,
+                    model_family=item.model_family,
+                    support_thinking=item.support_thinking,
+                    support_vision=item.support_vision,
+                    support_tools=item.support_tools,
+                    context_window_tokens=item.context_window_tokens,
+                    max_output_tokens=item.max_output_tokens,
+                ),
+            )
+            for item in req.models
+        ],
+        owner_user_id=user_id,
+    )
+    return R.success(data=ImportProviderModelsResponse(
+        created_count=len(imported_models),
+        skipped_count=skipped_count,
+        models=[
+            ImportedProviderModelResponse(
+                id=str(model.id),
+                display_name=model.display_name,
+            )
+            for model in imported_models
+        ],
     ))
 
 

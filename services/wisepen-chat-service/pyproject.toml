@@ -31,3 +31,6 @@ dependencies = [
     "jieba>=0.42.1",
     "blingfire>=0.1.8",
 ]
+
+[tool.setuptools.package-data]
+"chat.core.providers" = ["model_catalog.json"]
