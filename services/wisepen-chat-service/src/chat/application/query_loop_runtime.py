@@ -47,7 +47,7 @@ from chat.domain.entities.message import MessageModelInfo, ToolCallMessage
 from chat.domain.error_codes import ChatErrorCode
 from chat.domain.interfaces import LLMProvider
 from chat.domain.interfaces.llm import LLMEventType, LLMStreamEvent, TokenUsage, TokenUsageSource
-from chat.domain.repositories.model_repo import ModelRequestInfo
+from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 from common.core.exceptions import ServiceException
 from common.logger import warn
 

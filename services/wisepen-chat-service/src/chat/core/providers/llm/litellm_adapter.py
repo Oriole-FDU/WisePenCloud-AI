@@ -18,7 +18,7 @@ from chat.domain.interfaces.llm import (
     TextCompletionProvider,
 )
 from chat.domain.entities.message import ToolCallMessage
-from chat.domain.repositories.model_repo import ModelRequestInfo
+from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 from common.core.exceptions import ServiceException
 
 from .utils import (

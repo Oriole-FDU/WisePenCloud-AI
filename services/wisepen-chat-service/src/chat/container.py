@@ -26,6 +26,7 @@ from chat.core.persistence import (
     MongoMessageRepository,
     MongoMessageFeedbackRepository,
     MongoModelRepository,
+    MongoModelProviderBindingRepository,
     MongoMcpServerConfigRepository,
     MongoProviderRepository,
     MongoToolConfigRepository,
@@ -154,6 +155,10 @@ class Container(containers.DeclarativeContainer):
     message_repo = providers.Singleton(MongoMessageRepository)
     message_feedback_repo = providers.Singleton(MongoMessageFeedbackRepository)
     model_repo = providers.Singleton(MongoModelRepository)
+    model_provider_binding_repo = providers.Singleton(
+        MongoModelProviderBindingRepository,
+        model_repo=model_repo,
+    )
     provider_repo = providers.Singleton(MongoProviderRepository)
     tool_config_repo = providers.Singleton(MongoToolConfigRepository)
     suspended_chat_repo = providers.Singleton(MongoSuspendedChatRepository)
@@ -364,12 +369,21 @@ class Container(containers.DeclarativeContainer):
     create_my_provider_tool = providers.Singleton(CreateMyProviderTool, provider_repo=provider_repo)
     update_my_provider_tool = providers.Singleton(UpdateMyProviderTool, provider_repo=provider_repo)
     delete_my_provider_tool = providers.Singleton(DeleteMyProviderTool, provider_repo=provider_repo)
-    list_available_models_tool = providers.Singleton(ListAvailableModelsTool, model_repo=model_repo)
+    list_available_models_tool = providers.Singleton(
+        ListAvailableModelsTool,
+        model_provider_binding_repo=model_provider_binding_repo,
+    )
     create_my_model_tool = providers.Singleton(CreateMyModelTool, model_repo=model_repo)
     update_my_model_tool = providers.Singleton(UpdateMyModelTool, model_repo=model_repo)
     delete_my_model_tool = providers.Singleton(DeleteMyModelTool, model_repo=model_repo)
-    bind_model_provider_tool = providers.Singleton(BindModelProviderTool, model_repo=model_repo)
-    unbind_model_provider_tool = providers.Singleton(UnbindModelProviderTool, model_repo=model_repo)
+    bind_model_provider_tool = providers.Singleton(
+        BindModelProviderTool,
+        model_provider_binding_repo=model_provider_binding_repo,
+    )
+    unbind_model_provider_tool = providers.Singleton(
+        UnbindModelProviderTool,
+        model_provider_binding_repo=model_provider_binding_repo,
+    )
     # Session
     list_sessions_tool = providers.Singleton(ListSessionsTool, session_repo=session_repo)
     rename_session_tool = providers.Singleton(RenameSessionTool, session_repo=session_repo)
@@ -446,7 +460,7 @@ class Container(containers.DeclarativeContainer):
         title_generator=title_generator,
         token_counter=token_counter,
         memory=memory_provider,
-        model_repo=model_repo,
+        model_provider_binding_repo=model_provider_binding_repo,
         provider_repo=provider_repo,
         session_repo=session_repo,
         message_repo=message_repo,

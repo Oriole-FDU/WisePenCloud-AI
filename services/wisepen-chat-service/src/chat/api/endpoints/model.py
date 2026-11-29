@@ -6,6 +6,7 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, Query
 
 from chat.api.schemas.model import (
+    AvailableModelResponse,
     AvailableModelsResponse,
     BindModelProviderRequest,
     CreateUserModelRequest,
@@ -18,12 +19,16 @@ from chat.api.schemas.model import (
     ImportProviderModelsRequest,
     ImportProviderModelsResponse,
     ImportedProviderModelResponse,
+    ListModelProviderBindingsResponse,
     ListModelsResponse,
     ListProviderTypesResponse,
     ListUserProvidersResponse,
+    ModelProviderBindingResponse,
     ModelProviderMappingResponse,
     ModelResponse,
+    ModelSummaryResponse,
     ProviderResponse,
+    ProviderSummaryResponse,
     ProviderTypeResponse,
     UnbindModelProviderRequest,
     UpdateUserModelRequest,
@@ -34,27 +39,71 @@ from chat.application.llm_provider_resolver import LLMProviderResolver
 from chat.application.runtime_options_manifest import project_runtime_options_manifest
 from chat.domain.entities.model import Model, ModelProviderMapping, ModelScope
 from chat.domain.entities.provider import Provider, ProviderScope
-from chat.domain.repositories import ModelRepository, ProviderRepository
-from chat.domain.repositories.model_repo import ModelInfo
+from chat.domain.repositories import (
+    ModelProviderBindingRepository,
+    ModelRepository,
+    ProviderRepository,
+)
+from chat.domain.repositories.model_provider_binding_repo import ModelInfo
 from common.core.domain import R
 from common.security import require_login
 
 router = APIRouter()
 
 
-def to_provider_response(provider: Provider) -> ProviderResponse:
-    return ProviderResponse(
+def to_model_summary_response(model: Model) -> ModelSummaryResponse:
+    return ModelSummaryResponse(
+        id=str(model.id) if model.id else "",
+        scope=model.scope,
+        display_name=model.display_name,
+        model_family=model.model_family,
+        support_thinking=model.support_thinking,
+        support_vision=model.support_vision,
+        support_tools=model.support_tools,
+        context_window_tokens=model.context_window_tokens,
+        max_output_tokens=model.max_output_tokens,
+        is_active=model.is_active,
+    )
+
+
+def to_model_response(model: Model) -> ModelResponse:
+    return ModelResponse(
+        **to_model_summary_response(model).model_dump(),
+    )
+
+
+def to_provider_summary_response(provider: Provider) -> ProviderSummaryResponse:
+    return ProviderSummaryResponse(
         id=str(provider.id) if provider.id else "",
-        name=provider.name,
-        base_url=provider.base_url,
-        api_key_fingerprint=provider.api_key_fingerprint,
+        name=provider.name if provider.scope != ProviderScope.SYSTEM else None,
         scope=provider.scope,
         type=provider.type,
         is_active=provider.is_active,
+    )
+
+
+def to_provider_response(provider: Provider) -> ProviderResponse:
+    return ProviderResponse(
+        **to_provider_summary_response(provider).model_dump(),
+        base_url=provider.base_url,
+        api_key_fingerprint=provider.api_key_fingerprint,
         input_tokens=provider.input_tokens,
         cached_input_tokens=provider.cached_input_tokens,
         output_tokens=provider.output_tokens,
         billable_tokens=provider.billable_tokens,
+    )
+
+
+def to_binding_response(
+    model: Model,
+    provider: Provider,
+    mapping: ModelProviderMapping,
+    llm_provider_resolver: LLMProviderResolver,
+) -> ModelProviderBindingResponse:
+    return ModelProviderBindingResponse(
+        model=to_model_summary_response(model),
+        provider=to_provider_summary_response(provider),
+        mapping=to_mapping_response(mapping, provider, llm_provider_resolver),
     )
 
 
@@ -84,38 +133,23 @@ def to_mapping_response(
         priority=mapping.priority,
     )
 
-def to_model_response(
-    model: Model,
-) -> ModelResponse:
-    return ModelResponse(
-        id=str(model.id) if model.id else "",
-        scope=model.scope,
-        display_name=model.display_name,
-        model_family=model.model_family,
-        support_thinking=model.support_thinking,
-        support_vision=model.support_vision,
-        support_tools=model.support_tools,
-        context_window_tokens=model.context_window_tokens,
-        max_output_tokens=model.max_output_tokens,
-        is_active=model.is_active,
-        mappings=None,
-    )
 
-def to_model_response_with_mapping(
+def to_available_model_response(
     model_info: ModelInfo,
     providers: Dict[str, Provider] | None,
     llm_provider_resolver: LLMProviderResolver,
-) -> ModelResponse:
-    model_response = to_model_response(model_info.model)
-    model_response.mappings = [
-        to_mapping_response(
-            mapping=mapping,
-            provider=providers.get(str(mapping.provider_id), None),
-            llm_provider_resolver=llm_provider_resolver,
-        )
-        for mapping in model_info.mappings
-    ]
-    return model_response
+) -> AvailableModelResponse:
+    return AvailableModelResponse(
+        **to_model_response(model_info.model).model_dump(),
+        mappings=[
+            to_mapping_response(
+                mapping=mapping,
+                provider=providers.get(str(mapping.provider_id), None),
+                llm_provider_resolver=llm_provider_resolver,
+            )
+            for mapping in model_info.mappings
+        ],
+    )
 
 
 @router.get(
@@ -134,11 +168,16 @@ def to_model_response_with_mapping(
 @inject
 async def list_available_models(
     user_id: str = Depends(require_login),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
     provider_repo: ProviderRepository = Depends(Provide[Container.provider_repo]),
     llm_provider_resolver: LLMProviderResolver = Depends(Provide[Container.llm_provider_resolver]),
 ):
-    system_model_infos = await model_repo.list_models_and_mappings(ModelScope.SYSTEM, user_id)
+    system_model_infos = await model_provider_binding_repo.list_models_and_mappings(
+        ModelScope.SYSTEM,
+        user_id,
+    )
     system_providers = await provider_repo.list_providers(ProviderScope.SYSTEM)
     system_providers = {
         str(provider.id): provider
@@ -146,7 +185,10 @@ async def list_available_models(
         if provider.id is not None
     }
 
-    user_model_infos = await model_repo.list_models_and_mappings(ModelScope.USER, user_id)
+    user_model_infos = await model_provider_binding_repo.list_models_and_mappings(
+        ModelScope.USER,
+        user_id,
+    )
     user_providers = await provider_repo.list_providers(ProviderScope.USER, user_id)
     user_providers = {
         str(provider.id): provider
@@ -156,12 +198,12 @@ async def list_available_models(
 
     return R.success(data=AvailableModelsResponse(
         system_models=[
-            to_model_response_with_mapping(model_info, {**system_providers, **user_providers}, llm_provider_resolver)
+            to_available_model_response(model_info, {**system_providers, **user_providers}, llm_provider_resolver)
             for model_info in system_model_infos
             if model_info.model.is_active
         ],
         user_models=[
-            to_model_response_with_mapping(model_info, user_providers, llm_provider_resolver)
+            to_available_model_response(model_info, user_providers, llm_provider_resolver)
             for model_info in user_model_infos
             if model_info.model.is_active
         ],
@@ -242,22 +284,22 @@ async def list_user_providers(
 async def fetch_provider_models(
     req: FetchProviderModelsRequest,
     user_id: str = Depends(require_login),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
     provider_repo: ProviderRepository = Depends(Provide[Container.provider_repo]),
     llm_provider_resolver: LLMProviderResolver = Depends(Provide[Container.llm_provider_resolver]),
 ):
     provider_id = PydanticObjectId(req.provider_id)
     provider = await provider_repo.get_provider(provider_id, ProviderScope.USER, user_id)
     fetched_models = await llm_provider_resolver.fetch_models(provider)
-    imported_infos = await model_repo.list_models_by_provider_id(
+    imported_bindings = await model_provider_binding_repo.list_bindings_by_provider_id(
         provider_id,
-        only_system_model=False,
         owner_user_id=user_id,
     )
     imported_by_name = {
-        mapping.provider_model_name: info.model
-        for info in imported_infos
-        for mapping in info.mappings
+        binding.mapping.provider_model_name: binding.model
+        for binding in imported_bindings
     }
 
     return R.success(data=FetchProviderModelsResponse(
@@ -298,12 +340,14 @@ async def fetch_provider_models(
 async def import_provider_models(
     req: ImportProviderModelsRequest,
     user_id: str = Depends(require_login),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
     provider_repo: ProviderRepository = Depends(Provide[Container.provider_repo]),
 ):
     provider_id = PydanticObjectId(req.provider_id)
     await provider_repo.get_provider(provider_id, ProviderScope.USER, user_id)
-    imported_models, skipped_count = await model_repo.import_provider_models(
+    imported_models, skipped_count = await model_provider_binding_repo.import_provider_models(
         provider_id=provider_id,
         models=[
             (
@@ -422,34 +466,81 @@ async def delete_user_provider(
 
 @router.get(
     "/listModelsByProviderId",
-    response_model=R[ListModelsResponse],
-    summary="按 Provider 查询绑定模型",
+    response_model=R[ListModelProviderBindingsResponse],
+    summary="按 Provider 查询模型绑定",
     description="""
-- 用途：查询当前用户指定 Provider 下关联的系统模型或个人模型。
-- 请求：provider_id 指定目标 Provider。
-- 约束：当前用户必须已登录；provider_id 必须可转换为有效对象 ID。
-- 处理：按 Provider ID 和当前用户查询模型映射并返回模型摘要；系统模型本体只读，不返回 Provider 明文 API Key。
-- 失败：未登录 -> PermissionErrorCode.NOT_LOGIN；请求参数校验失败 -> ResultCode.PARAM_ERROR。
-- 响应：返回模型列表。
+- 用途：查询当前用户指定 Provider 下关联的系统模型或个人模型及绑定配置。
+- 请求：provider_id 指定当前用户的个人 Provider。
+- 约束：当前用户必须已登录；Provider 必须属于当前用户。
+- 处理：按 Provider ID 查询模型映射，以统一 Binding 结构返回模型、Provider 摘要和映射配置。
+- 失败：未登录 -> PermissionErrorCode.NOT_LOGIN；Provider 不存在或不属于当前用户 -> ChatErrorCode.PROVIDER_NOT_FOUND；请求参数校验失败 -> ResultCode.PARAM_ERROR。
+- 响应：返回模型与 Provider 的 Binding 列表。
 """,
 )
 @inject
 async def list_models_by_provider_id(
     provider_id: str = Query(..., description="Provider ID"),
     user_id: str = Depends(require_login),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
+    llm_provider_resolver: LLMProviderResolver = Depends(Provide[Container.llm_provider_resolver]),
 ):
-    model_infos = await model_repo.list_models_by_provider_id(
+    bindings = await model_provider_binding_repo.list_bindings_by_provider_id(
         PydanticObjectId(provider_id),
-        only_system_model = False,
         owner_user_id=user_id,
     )
-    return R.success(data=ListModelsResponse(
-        models=[
-            to_model_response(model_info.model)
-            for model_info in model_infos
+    return R.success(data=ListModelProviderBindingsResponse(
+        bindings=[
+            to_binding_response(
+                model=binding.model,
+                provider=binding.provider,
+                mapping=binding.mapping,
+                llm_provider_resolver=llm_provider_resolver,
+            )
+            for binding in bindings
         ],
     ))
+
+
+@router.get(
+    "/listProvidersByModelId",
+    response_model=R[ListModelProviderBindingsResponse],
+    summary="按模型查询 Provider 绑定",
+    description="""
+- 用途：查询指定系统模型或当前用户个人模型关联的 Provider 及绑定配置。
+- 请求：model_id 指定系统模型或当前用户的个人模型。
+- 约束：当前用户必须已登录；模型必须是系统模型或属于当前用户。
+- 处理：按 Model ID 查询当前用户可见映射，以与 listModelsByProviderId 相同的 Binding 结构返回模型、Provider 摘要和映射配置；系统 Provider 不展示名称。
+- 失败：未登录 -> PermissionErrorCode.NOT_LOGIN；模型不存在或不可访问 -> ChatErrorCode.MODEL_NOT_FOUND；请求参数校验失败 -> ResultCode.PARAM_ERROR。
+- 响应：返回模型与 Provider 的 Binding 列表。
+""",
+)
+@inject
+async def list_providers_by_model_id(
+    model_id: str = Query(..., description="Model ID"),
+    user_id: str = Depends(require_login),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
+    llm_provider_resolver: LLMProviderResolver = Depends(Provide[Container.llm_provider_resolver]),
+):
+    bindings = await model_provider_binding_repo.list_bindings_by_model_id(
+        PydanticObjectId(model_id),
+        user_id,
+    )
+    return R.success(data=ListModelProviderBindingsResponse(
+        bindings=[
+            to_binding_response(
+                model=binding.model,
+                provider=binding.provider,
+                mapping=binding.mapping,
+                llm_provider_resolver=llm_provider_resolver,
+            )
+            for binding in bindings
+        ],
+    ))
+
 
 @router.get(
     "/listModels",
@@ -459,7 +550,7 @@ async def list_models_by_provider_id(
 - 用途：查询当前用户的全部个人模型和系统模型。
 - 请求：无业务请求参数，用户身份来自请求上下文。
 - 约束：当前用户必须已登录。
-- 处理：读取当前用户模型及映射信息，并转换为模型列表响应。
+- 处理：按作用域读取系统模型或当前用户的个人模型；不聚合 Provider 映射。
 - 失败：未登录 -> PermissionErrorCode.NOT_LOGIN。
 - 响应：返回当前用户模型列表。
 """,
@@ -470,12 +561,9 @@ async def list_models(
     user_id: str = Depends(require_login),
     model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
 ):
-    model_infos = await model_repo.list_models_and_mappings(model_scope, user_id)
+    models = await model_repo.list_models(model_scope, user_id)
     return R.success(data=ListModelsResponse(
-        models=[
-            to_model_response(model_info.model)
-            for model_info in model_infos
-        ],
+        models=[to_model_response(model) for model in models],
     ))
 
 
@@ -584,9 +672,11 @@ async def delete_user_model(
 async def bind_model_provider(
     req: BindModelProviderRequest,
     user_id: str = Depends(require_login),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
 ):
-    await model_repo.bind_model_to_provider(
+    await model_provider_binding_repo.bind_model_to_provider(
         PydanticObjectId(req.model_id),
         PydanticObjectId(req.provider_id),
         req.provider_model_name,
@@ -620,9 +710,11 @@ async def bind_model_provider(
 async def unbind_model_provider(
     req: UnbindModelProviderRequest,
     user_id: str = Depends(require_login),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
 ):
-    await model_repo.unbind_model_from_provider(
+    await model_provider_binding_repo.unbind_model_from_provider(
         PydanticObjectId(req.model_id),
         PydanticObjectId(req.provider_id),
         only_system_model=False,

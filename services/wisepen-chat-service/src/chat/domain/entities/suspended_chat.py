@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from chat.application.agents import AgentSpec
     from chat.application.events import TurnSuspension
     from chat.domain.entities import ChatMessage
-    from chat.domain.repositories.model_repo import ModelRequestInfo
+    from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 
 @dataclass
 class SuspendedTurnContext:

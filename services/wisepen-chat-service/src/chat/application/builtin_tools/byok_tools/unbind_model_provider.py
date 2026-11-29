@@ -11,12 +11,12 @@ from chat.application.tools.core import (
     ToolRiskLevel,
     ToolUISpec,
 )
-from chat.domain.repositories import ModelRepository
+from chat.domain.repositories import ModelProviderBindingRepository
 
 
 class UnbindModelProviderTool:
-    def __init__(self, model_repo: ModelRepository) -> None:
-        self._model_repo = model_repo
+    def __init__(self, model_provider_binding_repo: ModelProviderBindingRepository) -> None:
+        self._model_provider_binding_repo = model_provider_binding_repo
         self._definition = ToolDefinition(
             llm_spec=ToolLLMSpec(
                 name="unbind_model_provider",
@@ -51,7 +51,7 @@ class UnbindModelProviderTool:
         provider_id = str(kwargs.get("provider_id") or "").strip()
         if not model_id or not provider_id:
             raise ToolExecutionError(reason="invalid_binding", detail_reason="model_id and provider_id are required.")
-        await self._model_repo.unbind_model_from_provider(
+        await self._model_provider_binding_repo.unbind_model_from_provider(
             PydanticObjectId(model_id),
             PydanticObjectId(provider_id),
             only_system_model=False,

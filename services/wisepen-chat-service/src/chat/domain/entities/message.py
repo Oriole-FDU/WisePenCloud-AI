@@ -12,7 +12,7 @@ from chat.domain.entities.provider import ProviderScope, ProviderType
 from chat.domain.entities.token_usage import TokenUsageSource
 
 if TYPE_CHECKING:
-    from chat.domain.repositories.model_repo import ModelRequestInfo
+    from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 
 
 class Role(str, Enum):

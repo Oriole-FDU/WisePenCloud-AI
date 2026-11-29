@@ -10,7 +10,7 @@ from chat.application.tools import ToolScope
 from chat.domain.entities.suspended_chat import SuspendedTurnContext, SuspendedChat
 from common.core.domain import IdentityType
 from chat.domain.error_codes import ChatErrorCode
-from chat.domain.repositories.model_repo import ModelRequestInfo
+from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 from common.logger import error
 
 from chat.core.config.app_settings import settings
@@ -29,8 +29,8 @@ from chat.application.token_counter import TokenCounter
 from chat.domain.interfaces.context_compact import ContextCompactor
 from chat.domain.interfaces.llm import TokenUsage
 from chat.domain.interfaces.memory import MemoryProvider
-from chat.domain.repositories import SessionRepository, MessageRepository, HotContextRepository, ModelRepository, \
-    ProviderRepository, SuspendedChatRepository, RedirectQueueRepository
+from chat.domain.repositories import SessionRepository, MessageRepository, HotContextRepository, \
+    ModelProviderBindingRepository, ProviderRepository, SuspendedChatRepository, RedirectQueueRepository
 from common.core.exceptions import ServiceException
 from chat.application.chat_context_assembler import ChatContextAssembler
 from chat.application.chat_turn_tool_policy import ChatTurnToolPolicyBuilder
@@ -83,7 +83,7 @@ class ChatTurnCoordinator:
             title_generator: TitleGenerator,
             token_counter: TokenCounter,
             memory: MemoryProvider,
-            model_repo: ModelRepository,
+            model_provider_binding_repo: ModelProviderBindingRepository,
             provider_repo: ProviderRepository,
             session_repo: SessionRepository,
             message_repo: MessageRepository,
@@ -101,7 +101,7 @@ class ChatTurnCoordinator:
             redis_client: redis.Redis | None = None,
     ):
         self._memory = memory
-        self._model_repo = model_repo
+        self._model_provider_binding_repo = model_provider_binding_repo
         self._session_repo = session_repo
         self._context_assembler = context_assembler
         self._tool_registry = tool_registry
@@ -285,7 +285,7 @@ class ChatTurnCoordinator:
             if model_policy.default_provider_id: provider_id = PydanticObjectId(model_policy.default_provider_id)
 
         # 解析模型、映射、供应商和 API 凭证
-        chat_turn_context.model_info = await self._model_repo.resolve_model_for_chat(
+        chat_turn_context.model_info = await self._model_provider_binding_repo.resolve_model_for_chat(
             model_id=model_id,
             user_id=user_id,
             provider_id=provider_id,

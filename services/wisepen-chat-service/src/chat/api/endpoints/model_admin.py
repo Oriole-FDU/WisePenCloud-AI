@@ -19,7 +19,11 @@ from chat.api.schemas.model_admin import (
 from chat.container import Container
 from chat.domain.entities.model import Model, ModelScope
 from chat.domain.entities.provider import Provider, ProviderScope
-from chat.domain.repositories import ModelRepository, ProviderRepository
+from chat.domain.repositories import (
+    ModelProviderBindingRepository,
+    ModelRepository,
+    ProviderRepository,
+)
 from common.core.domain import IdentityType, R
 from common.security import require_role
 
@@ -54,7 +58,6 @@ def _to_model_response(model: Model) -> ModelResponse:
         context_window_tokens=model.context_window_tokens,
         max_output_tokens=model.max_output_tokens,
         is_active=model.is_active,
-        mappings=None,
     )
 
 
@@ -141,15 +144,17 @@ async def delete_system_provider(
 async def list_system_models_by_provider_id(
     provider_id: str = Query(..., description="系统 Provider ID"),
     _admin_id: str = Depends(require_role(IdentityType.ADMIN)),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
-    provider_repo: ProviderRepository = Depends(Provide[Container.provider_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
 ):
-    system_provider_id = PydanticObjectId(provider_id)
-    await provider_repo.get_provider(system_provider_id, ProviderScope.SYSTEM)
-    model_infos = await model_repo.list_models_by_provider_id(system_provider_id, only_system_model=True)
+    bindings = await model_provider_binding_repo.list_bindings_by_provider_id(
+        PydanticObjectId(provider_id),
+        only_system_model=True,
+    )
     return R.success(
         data=ListModelsResponse(
-            models=[_to_model_response(info.model) for info in model_infos],
+            models=[_to_model_response(binding.model) for binding in bindings],
         )
     )
 
@@ -164,10 +169,10 @@ async def list_system_models(
     _admin_id: str = Depends(require_role(IdentityType.ADMIN)),
     model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
 ):
-    model_infos = await model_repo.list_models_and_mappings(ModelScope.SYSTEM, None)
+    models = await model_repo.list_models(ModelScope.SYSTEM)
     return R.success(
         data=ListModelsResponse(
-            models=[_to_model_response(info.model) for info in model_infos],
+            models=[_to_model_response(model) for model in models],
         )
     )
 
@@ -247,11 +252,13 @@ async def delete_system_model(
 async def bind_system_model_provider(
     req: BindSystemModelProviderRequest,
     _admin_id: str = Depends(require_role(IdentityType.ADMIN)),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
 ):
     model_id = PydanticObjectId(req.model_id)
     provider_id = PydanticObjectId(req.provider_id)
-    await model_repo.bind_model_to_provider(
+    await model_provider_binding_repo.bind_model_to_provider(
         model_id,
         provider_id,
         req.provider_model_name,
@@ -276,9 +283,11 @@ async def bind_system_model_provider(
 async def unbind_system_model_provider(
     req: UnbindSystemModelProviderRequest,
     _admin_id: str = Depends(require_role(IdentityType.ADMIN)),
-    model_repo: ModelRepository = Depends(Provide[Container.model_repo]),
+    model_provider_binding_repo: ModelProviderBindingRepository = Depends(
+        Provide[Container.model_provider_binding_repo]
+    ),
 ):
-    await model_repo.unbind_model_from_provider(
+    await model_provider_binding_repo.unbind_model_from_provider(
         PydanticObjectId(req.model_id),
         PydanticObjectId(req.provider_id),
         only_system_model=True,

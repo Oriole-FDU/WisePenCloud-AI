@@ -11,12 +11,12 @@ from chat.application.tools.core import (
     ToolUISpec,
 )
 from chat.domain.entities.model import ModelScope
-from chat.domain.repositories import ModelRepository
+from chat.domain.repositories import ModelProviderBindingRepository
 
 
 class ListAvailableModelsTool:
-    def __init__(self, model_repo: ModelRepository) -> None:
-        self._model_repo = model_repo
+    def __init__(self, model_provider_binding_repo: ModelProviderBindingRepository) -> None:
+        self._model_provider_binding_repo = model_provider_binding_repo
         self._definition = ToolDefinition(
             llm_spec=ToolLLMSpec(
                 name="list_available_models",
@@ -44,8 +44,14 @@ class ListAvailableModelsTool:
 
     async def execute(self, context: dict[str, Any], config: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
         user_id = str(context.get("user_id") or "")
-        system_infos = await self._model_repo.list_models_and_mappings(ModelScope.SYSTEM, user_id)
-        user_infos = await self._model_repo.list_models_and_mappings(ModelScope.USER, user_id)
+        system_infos = await self._model_provider_binding_repo.list_models_and_mappings(
+            ModelScope.SYSTEM,
+            user_id,
+        )
+        user_infos = await self._model_provider_binding_repo.list_models_and_mappings(
+            ModelScope.USER,
+            user_id,
+        )
 
         def render(info) -> dict[str, Any]:
             return {

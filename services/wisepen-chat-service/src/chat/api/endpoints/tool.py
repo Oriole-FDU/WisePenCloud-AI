@@ -324,8 +324,8 @@ async def get_user_mcp_server(
     summary="预览用户 MCP",
     description="""
 - 用途：在保存前探测一个 MCP server 暴露的工具列表，供用户选择启用哪些远端工具。
-- 请求：url、headers、secret_headers 描述待探测 MCP server；enabled_tool_names 仅作为预览上下文保留。
-- 约束：当前用户必须已登录；URL 和 header 配置必须满足本地安全校验。
+- 请求：url、headers、secret_headers 描述待探测 MCP server；编辑已有配置时可传 server_id，并用未传的 secret_headers 沿用已保存密钥；enabled_tool_names 仅作为预览上下文保留。
+- 约束：当前用户必须已登录；URL 和 header 配置必须满足本地安全校验；server_id 对应配置必须属于当前用户。
 - 处理：校验 URL 的 scheme、主机和 SSRF 风险，按用户配置的 header 调用 MCP list_tools，并返回工具快照；不保存配置，不返回 secret header 明文。
 - 失败：未登录 -> PermissionErrorCode.NOT_LOGIN；MCP server 配置不合法 -> ChatErrorCode.TOOL_CONFIG_INVALID；MCP server 不可达 -> ChatErrorCode.MCP_TOOL_SERVER_UNREACHABLE；请求参数校验失败 -> ResultCode.PARAM_ERROR。
 - 响应：返回探测状态、错误文本和可用工具快照。
@@ -336,14 +336,22 @@ async def preview_user_mcp_server(
     req: PreviewUserMcpServerRequest,
     user_id: str = Depends(require_login),
     mcp_tool_catalog: McpToolCatalog = Depends(Provide[Container.mcp_tool_catalog]),
+    mcp_server_config_repo: McpServerConfigRepository = Depends(Provide[Container.mcp_server_config_repo]),
 ):
     headers = _validate_mcp_headers(req.headers, "headers")
-    secret_headers = _validate_mcp_headers(req.secret_headers, "secret_headers")
+    # 编辑预览时前端只能读取密钥指纹，未传 secret_headers 表示沿用当前用户已保存的密钥，显式传入空字典则表示本次预览不携带密钥
+    existing = await mcp_server_config_repo.get_server_config(user_id, req.server_id) if req.server_id else None
+    if req.server_id and existing is None:
+        raise ServiceException(ChatErrorCode.TOOL_NOT_FOUND)
+    secret_headers = _validate_mcp_headers(
+        req.secret_headers if req.secret_headers is not None else dict(existing.secret_headers if existing else {}),
+        "secret_headers",
+    )
 
     tools = await mcp_tool_catalog.get_user_mcp_tools_info(
         UserMcpServerConfig(
             user_id=user_id,
-            server_id=uuid.uuid4().hex,
+            server_id=req.server_id or uuid.uuid4().hex,
             display_name=req.display_name,
             url=req.url,
             enabled=req.enabled,
@@ -394,7 +402,7 @@ async def upsert_user_mcp_server(
     user_id: str = Depends(require_login),
     mcp_server_config_repo: McpServerConfigRepository = Depends(Provide[Container.mcp_server_config_repo]),
 ):
-    server_id = uuid.uuid4().hex
+    server_id = req.server_id or uuid.uuid4().hex
     headers = _validate_mcp_headers(req.headers, "headers")
 
     existing = await mcp_server_config_repo.get_server_config(user_id, server_id) if req.server_id else None

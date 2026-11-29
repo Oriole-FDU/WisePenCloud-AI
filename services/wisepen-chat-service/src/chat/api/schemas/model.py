@@ -6,14 +6,18 @@ from chat.domain.entities.model import ModelFamily, ModelMetadata, ModelScope
 from chat.domain.entities.provider import ProviderScope, ProviderType
 
 
-class ProviderResponse(BaseModel):
+class ProviderSummaryResponse(BaseModel):
     id: str
-    name: str
-    base_url: Optional[str] = None
-    api_key_fingerprint: Optional[str] = None
+    name: Optional[str] = None
     scope: ProviderScope
     type: ProviderType
     is_active: bool
+
+
+class ProviderResponse(ProviderSummaryResponse):
+    name: str
+    base_url: Optional[str] = None
+    api_key_fingerprint: Optional[str] = None
     input_tokens: int
     cached_input_tokens: int
     output_tokens: int
@@ -47,16 +51,33 @@ class ModelProviderMappingResponse(BaseModel):
     priority: int
 
 
-class ModelResponse(ModelMetadata):
+class ModelSummaryResponse(ModelMetadata):
     id: str
     scope: ModelScope
     is_active: bool
-    mappings: List[ModelProviderMappingResponse] | None = Field(default_factory=list)
+
+
+class ModelResponse(ModelSummaryResponse):
+    pass
+
+
+class AvailableModelResponse(ModelResponse):
+    mappings: List[ModelProviderMappingResponse] = Field(default_factory=list)
+
+
+class ModelProviderBindingResponse(BaseModel):
+    model: ModelSummaryResponse
+    provider: ProviderSummaryResponse
+    mapping: ModelProviderMappingResponse
+
+
+class ListModelProviderBindingsResponse(BaseModel):
+    bindings: List[ModelProviderBindingResponse] = Field(default_factory=list)
 
 
 class AvailableModelsResponse(BaseModel):
-    system_models: List[ModelResponse] = Field(default_factory=list)
-    user_models: List[ModelResponse] = Field(default_factory=list)
+    system_models: List[AvailableModelResponse] = Field(default_factory=list)
+    user_models: List[AvailableModelResponse] = Field(default_factory=list)
 
 
 class ListModelsResponse(BaseModel):

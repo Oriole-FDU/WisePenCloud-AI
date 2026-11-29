@@ -7,7 +7,7 @@ from chat.domain.entities.message import ToolCallMessage
 from chat.domain.entities.model import ModelFamily
 from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.entities.token_usage import TokenUsageSource
-from chat.domain.repositories.model_repo import ModelRequestInfo
+from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 
 @dataclass
 class TokenUsage:

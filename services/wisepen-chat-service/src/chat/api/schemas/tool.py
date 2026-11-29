@@ -60,11 +60,12 @@ class ListUserMcpServersResponse(BaseModel):
 
 
 class PreviewUserMcpServerRequest(BaseModel):
+    server_id: Optional[str] = None
     display_name: str = ""
     url: str
     enabled: bool = True
     headers: dict[str, str] = Field(default_factory=dict)
-    secret_headers: dict[str, str] = Field(default_factory=dict)
+    secret_headers: Optional[dict[str, str]] = None
     enabled_tool_names: list[str] = Field(default_factory=list)
 
 

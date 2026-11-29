@@ -5,7 +5,7 @@ from chat.domain.entities.model import ModelFamily, ModelMetadata
 from chat.domain.entities.provider import Provider, ProviderType
 from chat.domain.error_codes import ChatErrorCode
 from chat.domain.interfaces import FetchedModel, LLMProvider
-from chat.domain.repositories.model_repo import ModelRequestInfo
+from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 from common.core.exceptions import ServiceException
 from common.logger import error
 

@@ -12,12 +12,12 @@ from chat.application.tools.core import (
     ToolRiskLevel,
     ToolUISpec,
 )
-from chat.domain.repositories import ModelRepository
+from chat.domain.repositories import ModelProviderBindingRepository
 
 
 class BindModelProviderTool:
-    def __init__(self, model_repo: ModelRepository) -> None:
-        self._model_repo = model_repo
+    def __init__(self, model_provider_binding_repo: ModelProviderBindingRepository) -> None:
+        self._model_provider_binding_repo = model_provider_binding_repo
         self._definition = ToolDefinition(
             llm_spec=ToolLLMSpec(
                 name="bind_model_provider",
@@ -67,7 +67,7 @@ class BindModelProviderTool:
             if isinstance(raw_supported_paths, list)
             else None
         )
-        mapping = await self._model_repo.bind_model_to_provider(
+        mapping = await self._model_provider_binding_repo.bind_model_to_provider(
             PydanticObjectId(model_id),
             PydanticObjectId(provider_id),
             provider_model_name,

@@ -3,6 +3,7 @@ from .mongo.message_feedback_repository import MongoMessageFeedbackRepository
 from .mongo.suspended_chat_repository import MongoSuspendedChatRepository
 from .mongo.session_repository import MongoSessionRepository
 from .mongo.model_repository import MongoModelRepository
+from .mongo.model_provider_binding_repository import MongoModelProviderBindingRepository
 from .mongo.provider_repository import MongoProviderRepository
 from .mongo.tool_config_repository import MongoToolConfigRepository
 from .mongo.mcp_server_config_repository import MongoMcpServerConfigRepository
@@ -19,6 +20,7 @@ __all__ = [
     "MongoSuspendedChatRepository",
     "MongoSessionRepository",
     "MongoModelRepository",
+    "MongoModelProviderBindingRepository",
     "MongoProviderRepository",
     "MongoToolConfigRepository",
     "MongoMcpServerConfigRepository",

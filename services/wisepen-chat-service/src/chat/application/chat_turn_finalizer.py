@@ -17,7 +17,7 @@ from chat.domain.entities import ChatMessage, Role, EndReason, SessionStatus
 from chat.domain.interfaces.llm import TokenUsage
 from chat.domain.interfaces.memory import MemoryProvider
 from chat.domain.repositories import MessageRepository, HotContextRepository, SessionRepository, ProviderRepository
-from chat.domain.repositories.model_repo import ModelRequestInfo
+from chat.domain.repositories.model_provider_binding_repo import ModelRequestInfo
 from common.kafka.producer import KafkaProducerClient
 
 
