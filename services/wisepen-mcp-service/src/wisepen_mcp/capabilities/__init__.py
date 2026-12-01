@@ -7,11 +7,21 @@ from wisepen_mcp.capabilities.tool_category import apply_tool_categories
 from wisepen_mcp.capabilities.resource import register_resource_tools
 from wisepen_mcp.capabilities.document_resource import register_document_resource_tools
 from wisepen_mcp.capabilities.group import register_group_tools
+from wisepen_mcp.capabilities.iflytek_transcribe_audio_track import register_iflytek_transcribe_audio_track_tool
+from wisepen_mcp.capabilities.media_resource import register_get_video_segment_sources_tool
 from wisepen_mcp.capabilities.note_resource import register_note_resource_tools
 from wisepen_mcp.capabilities.skill_resource import register_skill_resource_tools
 from wisepen_mcp.capabilities.user import register_user_tools
 from wisepen_mcp.capabilities.web_search import register_web_search_tools
-from wisepen_mcp.service_client import AIAssetClient, DocumentClient, NoteClient, NoteCollabClient, ResourceClient, UserClient
+from wisepen_mcp.service_client import (
+    AIAssetClient,
+    DocumentClient,
+    MediaClient,
+    NoteClient,
+    NoteCollabClient,
+    ResourceClient,
+    UserClient,
+)
 
 
 def build_mcp_server(
@@ -20,6 +30,7 @@ def build_mcp_server(
     note_collab_client: NoteCollabClient,
     resource_client: ResourceClient,
     document_client: DocumentClient,
+    media_client: MediaClient,
     note_client: NoteClient,
     user_client: UserClient,
 ) -> FastMCP:
@@ -38,6 +49,8 @@ def build_mcp_server(
     register_note_resource_tools(mcp, note_collab_client, resource_client, note_client)
     register_resource_tools(mcp, resource_client)
     register_document_resource_tools(mcp, resource_client, document_client)
+    register_get_video_segment_sources_tool(mcp, media_client)
+    register_iflytek_transcribe_audio_track_tool(mcp)
     register_group_tools(mcp, user_client)
     register_user_tools(mcp, user_client)
     register_web_search_tools(mcp)

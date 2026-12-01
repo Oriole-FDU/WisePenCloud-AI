@@ -35,6 +35,7 @@ CATEGORY_TOOLS: dict[str, frozenset[str]] = {
         "change_group_resource_config", "change_resource_action_permission", "get_group_resource_config",
     }),
     "document_resource": frozenset({"get_document_source_file", "read_document_resource_text"}),
+    "media_resource": frozenset({"get_video_segment_sources"}),
     "group": frozenset({
         "create_group", "get_group_base_info", "join_group", "list_group_members",
         "list_group_resource_daily_metrics", "list_groups",
@@ -47,6 +48,7 @@ CATEGORY_TOOLS: dict[str, frozenset[str]] = {
         "anysearch_search", "baidu_qianfan_search", "default_web_search", "exa_search",
         "firecrawl_search", "tavily_search", "tinyfish_search",
     }),
+    "media_process": frozenset({"iflytek_transcribe_audio_track"}),
 }
 
 TOOL_CATEGORIES: tuple[ToolCategoryMeta, ...] = (
@@ -98,6 +100,11 @@ TOOL_CATEGORIES: tuple[ToolCategoryMeta, ...] = (
         description="Read ordinary document resource text or retrieve its original source file.",
     ),
     ToolCategoryMeta(
+        name="media_resource",
+        display_name="媒体资源",
+        description="Access media resource metadata and playback materials for image, audio, and video workflows.",
+    ),
+    ToolCategoryMeta(
         name="group",
         display_name="小组",
         description="Create, join, inspect, and list WisePen groups, members, and group resource metrics.",
@@ -111,6 +118,11 @@ TOOL_CATEGORIES: tuple[ToolCategoryMeta, ...] = (
         name="web_search",
         display_name="网页搜索",
         description="Search external web or academic sources using search providers configured for the user.",
+    ),
+    ToolCategoryMeta(
+        name="media_process",
+        display_name="媒体处理",
+        description="Process and analyze image, audio, and video content through extraction, conversion, transcription, and other media transformations.",
     ),
 )
 

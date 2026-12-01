@@ -40,6 +40,7 @@ mcp_server = build_mcp_server(
     note_collab_client=container.note_collab_client(),
     resource_client=container.resource_client(),
     document_client=container.document_client(),
+    media_client=container.media_client(),
     note_client=container.note_client(),
     user_client=container.user_client(),
 )

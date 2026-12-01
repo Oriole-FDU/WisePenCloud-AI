@@ -92,7 +92,7 @@ def register_upload_skill_draft_asset_tool(mcp: FastMCP, ai_asset_client: AIAsse
         )
         if ticket is None:
             raise ServiceException(
-                McpErrorCode.AI_ASSET_RESPONSE_INVALID,
+                McpErrorCode.SKILL_ASSET_UPLOAD_FAILED,
                 f"AIAsset did not return an upload ticket for path={draft_asset.path} name={draft_asset.name}.",
             )
 
