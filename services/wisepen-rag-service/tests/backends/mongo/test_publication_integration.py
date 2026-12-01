@@ -108,6 +108,47 @@ async def test_real_state_round_trip_order_and_unique_identity(mongo_publication
     assert await collection.count_documents({}) == 2
 
 
+async def test_joined_access_requires_acl_and_the_matching_applied_version(mongo_publication):
+    from common.core.domain import GroupRoleType
+    from rag.application.common.snapshot import ResourceSnapshot, ResourceSnapshotReader
+    from rag.application.publication import DocumentReadyEvent
+    from rag.domain.models.acl import GroupResourceAcl, PermissionScope, ResourceAcl
+
+    store, database = mongo_publication
+    storage = MongoContentStorage(database)
+    acls = MongoResourceAclRepository(database)
+    reader = ResourceSnapshotReader(
+        store=store,
+        resource_acls=acls,
+        reader=storage,
+        read_access_inputs=store.read_access_inputs,
+    )
+    current = revision()
+    await store.stage_revision(current)
+    await store.apply_revision(current)
+    await store.stage_revision(revision(2))
+    document = DocumentReadyEvent.model_validate(
+        {"resourceId": "resource", "version": 1, "content": "  中文😀\n"}
+    ).to_document()
+    await storage.upsert_documents([document])
+    owner = PermissionScope("owner")
+    buyer = PermissionScope("buyer", {"market": GroupRoleType.MEMBER})
+
+    assert not await reader.read_documents(["resource"], snapshot=ResourceSnapshot(owner))
+    await acls.save(ResourceAcl(
+        "resource", 1, "owner",
+        group_acls=[GroupResourceAcl("market", True, market_offer_version=2)],
+    ))
+    assert await reader.read_documents(
+        ["resource"], snapshot=ResourceSnapshot(owner)
+    ) == [document]
+    assert not await reader.read_documents(["resource"], snapshot=ResourceSnapshot(buyer))
+    assert await reader.authorized_content_revisions(
+        snapshot=ResourceSnapshot(owner)
+    ) == [document.content_revision]
+    assert not await reader.authorized_content_revisions(snapshot=ResourceSnapshot(buyer))
+
+
 async def test_real_initial_stage_competition_never_overwrites_higher_version(
         mongo_publication,
 ):

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 
 from rag.domain.models import Chunk, ContentRevision, Document
 from rag.domain.models.acl import PermissionScope, ResourceAcl
+from rag.domain.models.publication import ResourcePublicationState
 from rag.domain.storage.acl import ResourceAclRepository
 from rag.domain.storage.content import ContentReader
 from rag.domain.storage.publication import PublicationStore
@@ -50,10 +51,15 @@ class ResourceSnapshotReader:
         store: PublicationStore,
         resource_acls: ResourceAclRepository,
         reader: ContentReader,
+        read_access_inputs: Callable[
+            [list[str] | PermissionScope],
+            Awaitable[tuple[list[ResourcePublicationState], Mapping[str, ResourceAcl]]],
+        ] | None = None,
     ) -> None:
         self._store = store
         self._resource_acls = resource_acls
         self._reader = reader
+        self._read_access_inputs = read_access_inputs
 
     async def authorized_content_revisions(
         self, *, snapshot: ResourceSnapshot
@@ -64,9 +70,16 @@ class ResourceSnapshotReader:
             if cache.revisions is not None:
                 return list(cache.revisions)
 
-            candidates = await self._resource_acls.get_read_candidates(snapshot.scope)
+            states = None
+            if self._read_access_inputs is None:
+                candidates = await self._resource_acls.get_read_candidates(snapshot.scope)
+            else:
+                states, candidates = await self._read_access_inputs(snapshot.scope)
             await self._resolve(
-                list(candidates), snapshot=snapshot, known_acls=candidates
+                list(candidates),
+                snapshot=snapshot,
+                known_acls=candidates,
+                known_states=states,
             )
             cache.revisions = tuple(
                 dict.fromkeys(
@@ -130,6 +143,7 @@ class ResourceSnapshotReader:
         *,
         snapshot: ResourceSnapshot,
         known_acls: Mapping[str, ResourceAcl] | None = None,
+        known_states: list[ResourcePublicationState] | None = None,
     ) -> dict[str, ContentRevision | None]:
         """只解析尚未观察的资源；不可见也缓存，I/O 失败不写入决定。"""
         unique_ids = list(dict.fromkeys(resource_ids))
@@ -139,20 +153,27 @@ class ResourceSnapshotReader:
             if resource_id not in snapshot._revisions
         ]
         if pending:
-            states = await self._store.get_states(pending)
+            acls = known_acls
+            if acls is None and self._read_access_inputs is not None:
+                states, acls = await self._read_access_inputs(pending)
+            else:
+                states = (
+                    known_states
+                    if known_states is not None
+                    else await self._store.get_states(pending)
+                )
             applied = {
                 state.resource_id: state.applied_revision
                 for state in states
                 if not state.destroyed and state.applied_revision is not None
             }
-            acls = known_acls
             if acls is None:
                 acls = (
                     await self._resource_acls.get_resource_acls(list(applied))
                     if applied
                     else {}
                 )
-            # 两次 I/O 完成后才缓存决定，基础设施失败不能变成“已观察不可见”。
+            # 两类事实读取完成后才缓存决定，基础设施失败不能变成“已观察不可见”。
             for resource_id in pending:
                 revision = applied.get(resource_id)
                 acl = acls.get(resource_id)

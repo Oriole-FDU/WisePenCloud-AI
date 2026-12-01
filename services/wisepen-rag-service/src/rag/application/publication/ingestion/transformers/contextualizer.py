@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
@@ -13,11 +14,18 @@ from pydantic import TypeAdapter
 from common.logger import warning
 from common.utils.ai_clients.instruction import InstructionClient
 from common.utils.markdown import OutlineFormatter, Section
-from common.utils.markdown.chunking.tokenizer import TokenCounter, default_token_counter
+from common.utils.markdown.chunking.tokenizer import (
+    TiktokenTokenCounter,
+    TokenCounter,
+    default_token_counter,
+)
 from rag.domain.models import Chunk, Document
 
 _STRATEGY_VERSION = "contextualizer-v1"  # 参与缓存指纹，策略变更时需升级
 _metadata_adapter = TypeAdapter(dict[str, object])  # 仅序列化 JSON 可表达的 metadata
+# o200k_base 预分词可以把换行和随后的斜杠吃进同一标点片段。只切到
+# 非空白且非斜杠的行首，保留两侧原字节，BPE 不会跨过该边界。
+_MATERIAL_BOUNDARY = re.compile(r"(?<=\n)(?=[^\s/])")
 
 
 class ContextStatus(StrEnum):
@@ -51,12 +59,22 @@ class _DocumentInput:
     children: dict[str | None, list[Section]] = field(default_factory=dict)
     section_chunks: dict[str, list[int]] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=dict)
+    material_parts: dict[tuple[str, int, int], str] = field(default_factory=dict)
+    material_counts: dict[str, int] = field(default_factory=dict)
+    outlines: dict[str | None, str] = field(default_factory=dict)
 
     def count(self, text: str) -> int:
         # 同一 prompt 材料会被反复比较预算，缓存避免重复 tokenizer 开销。
         if text not in self.counts:
             self.counts[text] = self.counter.count(text)
         return self.counts[text]
+
+    def material(self, tag: str, start: int, end: int) -> str:
+        key = (tag, start, end)
+        if key not in self.material_parts:
+            text = self.document.text[start:end]
+            self.material_parts[key] = f"<{tag}>\n{text}\n</{tag}>\n\n"
+        return self.material_parts[key]
 
 
 def _index_document(
@@ -144,41 +162,6 @@ def _select_outline(data: _DocumentInput, chunk: Chunk, budget: int) -> str:
     return outline
 
 
-def _render_prompt(
-    material: str,
-    target: str,
-    *,
-    target_chars: int,
-    whole_document: bool = False,
-    metadata: str = "",
-    outline: str = "",
-) -> str:
-    """全文与局部上下文使用不同标签，避免把局部片段误认为全文。"""
-    if whole_document:
-        # 全文模式只给 <document>，不附加局部提示，避免模型误判范围。
-        parts = [f"<document>\n{material}\n</document>"]
-    else:
-        # 局部模式明确声明“不是全文”，并附带可选 metadata 与大纲。
-        parts = ["以下是文档的局部原文，不是全文。"]
-        if metadata:
-            parts.append(f"<metadata>\n{metadata}\n</metadata>")
-        if outline:
-            parts.append(f"<outline>\n{outline}\n</outline>")
-        parts.append(f"<document_part>\n{material}\n</document_part>")
-
-    parts.extend(
-        [
-            f"<chunk>\n{target}\n</chunk>",
-            (
-                "请说明目标 chunk 在文档中的语境，以改善检索。"
-                "使用与目标 chunk 相同的语言，只依据给定材料，不推测或补充外部知识。"
-                f"目标约 {target_chars} 字，只返回简短上下文，不添加说明。"
-            ),
-        ]
-    )
-    return "\n\n".join(parts)
-
-
 def _select_prompt(
     data: _DocumentInput, index: int, metadata: str, settings: _PromptSettings
 ) -> str | None:
@@ -188,55 +171,77 @@ def _select_prompt(
         return None  # 空 chunk 不生成上下文，交由上层标记 fallback。
 
     budget = settings.max_context_tokens
-    full = _render_prompt(
-        data.document.text,
-        chunk.raw_text,
-        target_chars=settings.target_context_chars,
-        whole_document=True,
+    target = (
+        f"<chunk>\n{chunk.raw_text}\n</chunk>\n\n"
+        "请说明目标 chunk 在文档中的语境，以改善检索。"
+        "使用与目标 chunk 相同的语言，只依据给定材料，不推测或补充外部知识。"
+        f"目标约 {settings.target_context_chars} 字，只返回简短上下文，不添加说明。"
     )
+    # o200k_base 的预分词规则不会跨过换行后紧跟的 '<'。只在这些固定标签边界
+    # 分段，BPE 计数精确可加。自定义计数器仍接收完整 prompt。
+    count_parts = type(data.counter) is TiktokenTokenCounter
+    target_tokens = data.count(target) if count_parts else 0
+    prefix = ""
+    prefix_tokens = 0
+
+    def fit(material: str) -> str | None:
+        if count_parts:
+            # 相邻 Chunk 和章节共享原文行。对安全边界内的片段计数，避免重编码。
+            if material not in data.material_counts:
+                data.material_counts[material] = sum(
+                    data.count(part) for part in _MATERIAL_BOUNDARY.split(material)
+                )
+            if prefix_tokens + data.material_counts[material] + target_tokens > budget:
+                return None
+        prompt = prefix + material + target
+        return prompt if count_parts or data.count(prompt) <= budget else None
+
     # 最优先：全文能放进预算时直接使用全文，模型判断最准确。
-    if data.count(full) <= budget:
+    if (full := fit(data.material("document", 0, len(data.document.text)))) is not None:
         return full
 
     # 为局部模式预留一部分预算给大纲，帮助模型理解章节位置。
-    outline = _select_outline(data, chunk, int(budget * settings.outline_token_ratio))
-
-    def render(material: str) -> str:
-        return _render_prompt(
-            material,
-            chunk.raw_text,
-            target_chars=settings.target_context_chars,
-            metadata=metadata,
-            outline=outline,
+    if chunk.section_id not in data.outlines:
+        data.outlines[chunk.section_id] = _select_outline(
+            data, chunk, int(budget * settings.outline_token_ratio)
         )
+    outline = data.outlines[chunk.section_id]
+    prefix = "以下是文档的局部原文，不是全文。\n\n"
+    if metadata:
+        prefix += f"<metadata>\n{metadata}\n</metadata>\n\n"
+    if outline:
+        prefix += f"<outline>\n{outline}\n</outline>\n\n"
+    prefix_tokens = data.count(prefix) if count_parts else 0
 
     # 自根向下寻找最高可容纳的祖先子树：尽量给更多相关结构，但不超预算。
     for section in data.chains.get(chunk.section_id, []):
         span = section.subtree_span
-        prompt = render(data.document.text[span.start_offset: span.end_offset])
-        if data.count(prompt) <= budget:
+        material = data.material("document_part", span.start_offset, span.end_offset)
+        if (prompt := fit(material)) is not None:
             return prompt
 
     lo = hi = index
     seed = chunk.raw_text
+    prompt = None
     section = data.sections.get(chunk.section_id)
     if section is not None:
         span = section.own_span
-        own = data.document.text[span.start_offset: span.end_offset]
+        own = data.material("document_part", span.start_offset, span.end_offset)
         # 若章节自身正文可容纳，则以整段章节正文为种子，并扩展到章节 chunk 边界。
-        if data.count(render(own)) <= budget:
-            seed = own
+        if (prompt := fit(own)) is not None:
+            seed = data.document.text[span.start_offset: span.end_offset]
             indices = data.section_chunks[section.section_id]
             lo, hi = indices[0], indices[-1]
 
-    prompt = render(seed)
-    if data.count(prompt) > budget:
+    if prompt is None:
+        prompt = fit(f"<document_part>\n{seed}\n</document_part>\n\n")
+    if prompt is None:
         return None  # 连最小种子都超预算，无法生成可靠上下文。
 
     seed_lo, seed_hi = lo, hi
     used_before = used_after = 0
 
-    def expanded(left: int, right: int) -> str:
+    def expanded(left: int, right: int) -> str | None:
         # 不推测源码 offset，也不根据文本相同与否去重；只按 chunk 顺序拼接。
         material = "\n\n".join(
             [
@@ -245,14 +250,14 @@ def _select_prompt(
                 *(item.raw_text for item in data.chunks[seed_hi + 1: right + 1]),
             ]
         )
-        return render(material)
+        return fit(f"<document_part>\n{material}\n</document_part>\n\n")
 
     while True:
         # 每轮尝试左扩一个 chunk、右扩一个 chunk，哪个不超预算就保留候选。
         before = expanded(lo - 1, hi) if lo > 0 else None
         after = expanded(lo, hi + 1) if hi + 1 < len(data.chunks) else None
-        can_before = before is not None and data.count(before) <= budget
-        can_after = after is not None and data.count(after) <= budget
+        can_before = before is not None
+        can_after = after is not None
         if not (can_before or can_after):
             return prompt
 

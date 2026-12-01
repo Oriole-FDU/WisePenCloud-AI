@@ -6,6 +6,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
 from rag.domain.models import ContentRevision
+from rag.domain.models.acl import PermissionScope, ResourceAcl
 from rag.domain.models.publication import (
     ContentConflictError,
     PublicationAction,
@@ -14,6 +15,8 @@ from rag.domain.models.publication import (
     RevisionNotStagedError,
 )
 from rag.domain.storage.publication import PublicationStore
+
+from .acl import decode_resource_acl, read_candidate_filter
 
 _state_adapter = TypeAdapter(ResourcePublicationState)
 _states_adapter = TypeAdapter(list[ResourcePublicationState])
@@ -25,7 +28,55 @@ class MongoPublicationStore(PublicationStore):
     """显式绑定 resource_publications；条件失败仅分类，不自动重跑写入。"""
 
     def __init__(self, database: AsyncDatabase) -> None:
+        self._database = database
         self._collection = database["resource_publications"]
+
+    async def read_access_inputs(
+        self, selection: list[str] | PermissionScope
+    ) -> tuple[list[ResourcePublicationState], dict[str, ResourceAcl]]:
+        """批量联合读取两类授权事实，精确判权依然由请求快照决定。"""
+        # 检索从有索引的正向 ACL 条件起查，精确读取从明确的资源 ID 起查。
+        acl_collection = self._database["resource_acls"]
+        by_scope = isinstance(selection, PermissionScope)
+        if by_scope:
+            base, joined = acl_collection, self._collection
+            criteria = read_candidate_filter(selection)
+        else:
+            base, joined = self._collection, acl_collection
+            criteria = {"resource_id": {"$in": selection}}
+        cursor = await base.aggregate(
+            [
+                {"$match": criteria},
+                {
+                    "$lookup": {
+                        "from": joined.name,
+                        "localField": "resource_id",
+                        "foreignField": "resource_id",
+                        "as": "joined",
+                    }
+                },
+            ]
+        )
+        states = []
+        acls = {}
+        for record in await cursor.to_list(length=None):
+            matches = record.pop("joined")
+            match = matches[0] if matches else None  # resource_id 由两个集合的唯一索引约束。
+            state_record, acl = (match, record) if by_scope else (record, match)
+            state = (
+                _state_adapter.validate_python(state_record)
+                if state_record is not None else None
+            )
+            if state is not None:
+                states.append(state)
+            applied = (
+                state is not None
+                and not state.destroyed
+                and state.applied_revision is not None
+            )
+            if acl is not None and (by_scope or applied):
+                acls[acl["resource_id"]] = decode_resource_acl(acl)
+        return states, acls
 
     async def get_states(
         self, resource_ids: list[str]

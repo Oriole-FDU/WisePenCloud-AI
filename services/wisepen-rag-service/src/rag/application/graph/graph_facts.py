@@ -41,8 +41,9 @@ class GraphFactLoader:
             for key in dict.fromkeys(chunk_ids)
             if key not in self._observed
         ]
-        for start in range(0, len(pending), 64):
-            batch = pending[start: start + 64]
+        # 读侧和内容写入使用相同量级的批次，避免高出度实体逐轮等待 Mongo。
+        for start in range(0, len(pending), 500):
+            batch = pending[start: start + 500]
             chunks = await self.snapshot_reader.read_chunks(
                 batch, snapshot=self.snapshot
             )

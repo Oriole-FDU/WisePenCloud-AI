@@ -102,7 +102,7 @@ class DocumentReading:
             )
             for document in documents
         }
-        sections = _section_locations(documents)
+        sections = _section_locations(documents, set(section_ids))
         result = []
         for section_id in dict.fromkeys(section_ids):
             if (location := sections.get(section_id)) is None:
@@ -133,7 +133,7 @@ class DocumentReading:
         documents = await self._reader.read_documents_by_section_ids(
             section_ids, snapshot=snapshot
         )
-        sections = _section_locations(documents)
+        sections = _section_locations(documents, set(section_ids))
         result = []
         for section_id in dict.fromkeys(section_ids):
             if (location := sections.get(section_id)) is None:
@@ -165,7 +165,7 @@ class DocumentReading:
         chunks = await self._reader.read_chunks(
             list(dict.fromkeys(chunk_ids)), snapshot=snapshot
         )
-        by_id = {chunk.chunk_id: chunk for chunk in chunks}
+        # SnapshotReader 继承内容存储的保序合同，只移除不可见的 Chunk。
         return [
             ChunkText(
                 chunk.resource_id,
@@ -175,17 +175,17 @@ class DocumentReading:
                 chunk.section_path,
                 chunk.raw_text,
             )
-            for chunk_id in dict.fromkeys(chunk_ids)
-            if (chunk := by_id.get(chunk_id)) is not None
+            for chunk in chunks
         ]
 
 
 def _section_locations(
-    documents: list[Document],
+    documents: list[Document], section_ids: set[str],
 ) -> dict[str, tuple[Document, Section]]:
     """仅为已通过共享 Reader 检查的事实建立章节索引。"""
     return {
         section.section_id: (document, section)
         for document in documents
         for section in document.structure.sections
+        if section.section_id in section_ids
     }

@@ -283,7 +283,7 @@ async def test_shared_concurrency_limit_and_document_isolation(client):
 
 async def test_real_bpe_full_prompt_budget_boundary(client):
     counter = default_token_counter()
-    doc, chunks = make_input("中文 BPE 预算😀。")
+    doc, chunks = make_input("中文 BPE 预算😀。\r\n# 标题\n!\n/路径\n  缩进\n\n<标签>\n\n")
     await Contextualizer(client=client, token_counter=counter).transform(
         chunks, document=doc
     )

@@ -168,6 +168,7 @@ class GraphRetrieval:
             snapshot_reader=self._snapshot_reader,
             graph_reader=self._graph_reader,
             snapshot=snapshot,
+            fact_loader=loader,
         )
         return replace(context, chunks=chunks)
 

@@ -1,13 +1,20 @@
 """检索命中结果投影、实体连接装配与准备阶段运行时载体。"""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 from common.logger import warning
 from common.utils.retrieval import Candidate
+
 from rag.application.common.snapshot import ResourceSnapshot, ResourceSnapshotReader
 from rag.domain.models import Chunk, GraphRelationOption, parse_graph_facts
 from rag.domain.models.graph import GraphFactValidationError
 from rag.domain.storage.graph import GraphReader
+
+if TYPE_CHECKING:
+    from rag.application.graph.graph_facts import GraphFactLoader
 
 # ChunkHit 响应中排除的内部字段；不修改存储中的 metadata。
 _CHUNK_HIT_EXCLUDED_METADATA_KEYS = {"entities", "relationships"}
@@ -65,6 +72,7 @@ async def build_chunk_hits(
     snapshot_reader: ResourceSnapshotReader,
     graph_reader: GraphReader | None,
     snapshot: ResourceSnapshot,
+    fact_loader: GraphFactLoader | None = None,
 ) -> list[ChunkHit]:
     """两类检索共用结果组装；只为最终命中的实体批量补充全图可见连接。"""
     seeds = [_chunk_seed_entities(item.payload.chunk) for item in ranked]
@@ -73,13 +81,14 @@ async def build_chunk_hits(
         # graph 包公开图检索，而图检索复用本模块的 Chunk 结果；运行时加载避免循环导入。
         from rag.application.graph.graph_facts import GraphFactLoader
 
-        loader = GraphFactLoader(
-            snapshot_reader=snapshot_reader,
-            graph_reader=graph_reader,
-            snapshot=snapshot,
-        )
         # 不继承正文业务筛选；导航面向整个已授权图，读取失败不能伪装为空连接。
-        connections = await loader.visible_connections(
+        if fact_loader is None or fact_loader.filters is not None:
+            fact_loader = GraphFactLoader(
+                snapshot_reader=snapshot_reader,
+                graph_reader=graph_reader,
+                snapshot=snapshot,
+            )
+        connections = await fact_loader.visible_connections(
             [seed.id for chunk_seeds in seeds for seed in chunk_seeds]
         )
     return [

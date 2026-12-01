@@ -92,6 +92,18 @@ class MarkdownChunker:
 
     def chunk(self, text: str, title: str = "") -> MarkdownChunkingResult:
         """解析并分块文档；title 是外部文档标题，不要求出现在正文中。"""
+        nodes, sections, anchors = self.parse_structure(text, title)
+        return MarkdownChunkingResult(
+            chunks=self._chunk_by_sections(nodes, sections),
+            nodes=nodes,
+            sections=sections,
+            anchors=anchors,
+        )
+
+    def parse_structure(
+        self, text: str, title: str = ""
+    ) -> tuple[list[MarkdownNode], list[Section], list[Anchor]]:
+        """提取原文结构，不做分词、拆分和装箱。"""
         nodes = self._parser.parse(text)
         anchors = _build_anchors(nodes)
         sections = (
@@ -103,12 +115,7 @@ class MarkdownChunker:
             if any(node.kind is MarkdownNodeKind.SECTION for node in nodes)
             else []
         )
-        return MarkdownChunkingResult(
-            chunks=self._chunk_by_sections(nodes, sections),
-            nodes=nodes,
-            sections=sections,
-            anchors=anchors,
-        )
+        return nodes, sections, anchors
 
     def _chunk_by_sections(
         self,

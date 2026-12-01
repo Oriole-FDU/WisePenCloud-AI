@@ -139,7 +139,8 @@ class DocumentReadyEvent(BaseModel):
             document_version=self.document_version,
             text=self.content,
         )
-        parsed = MarkdownChunker().chunk(self.content)
+        # 事件只需要文档结构。选定摄入链后，再由该链按自身策略分块。
+        _, parsed_sections, anchors = MarkdownChunker().parse_structure(self.content)
         # 只重写身份与父引用，Common 的树、原文范围与预览仍是结构事实。
         section_ids = {
             section.section_id: rag_section_id(
@@ -147,7 +148,7 @@ class DocumentReadyEvent(BaseModel):
                 content_revision=revision.content_revision,
                 common_section_id=section.section_id,
             )
-            for section in parsed.sections
+            for section in parsed_sections
         }
         sections = [
             replace(
@@ -159,14 +160,14 @@ class DocumentReadyEvent(BaseModel):
                     else None
                 ),
             )
-            for section in parsed.sections
+            for section in parsed_sections
         ]
         return Document(
             resource_id=self.resource_id,
             document_version=self.document_version,
             content_revision=revision.content_revision,
             text=self.content,
-            structure=DocumentStructure(len(self.content), sections, parsed.anchors),
+            structure=DocumentStructure(len(self.content), sections, anchors),
             metadata=self.metadata,
             type=self.type,
         )

@@ -281,6 +281,7 @@ class Container(containers.DeclarativeContainer):
         store=publication_store,
         resource_acls=acl_repository,
         reader=content_storage,
+        read_access_inputs=publication_store.provided.read_access_inputs,
     )
     publication = providers.Singleton(
         DocumentPublication,

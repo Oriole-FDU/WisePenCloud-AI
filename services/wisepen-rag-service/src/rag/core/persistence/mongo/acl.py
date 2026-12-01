@@ -29,24 +29,14 @@ class MongoResourceAclRepository(ResourceAclRepository):
         records = await self._collection.find(
             {"resource_id": {"$in": unique_resource_ids}}
         ).to_list(length=None)
-        return {record["resource_id"]: _to_domain(record) for record in records}
+        return {record["resource_id"]: decode_resource_acl(record) for record in records}
 
     async def get_read_candidates(
         self, scope: PermissionScope
     ) -> Mapping[str, ResourceAcl]:
         """用正向授权字段缩小候选；最终允许与否仍由应用层 can_read 判定。"""
-        alternatives = [
-            {"owner_id": scope.user_id},
-            {"readable_users": scope.user_id},
-        ]
-        if scope.joined_group_ids:
-            alternatives.append(
-                {"group_acls.group_id": {"$in": list(scope.joined_group_ids)}}
-            )
-        records = await self._collection.find({"$or": alternatives}).to_list(
-            length=None
-        )
-        return {record["resource_id"]: _to_domain(record) for record in records}
+        records = await self._collection.find(read_candidate_filter(scope)).to_list(length=None)
+        return {record["resource_id"]: decode_resource_acl(record) for record in records}
 
     async def save(self, resource_acl: ResourceAcl) -> bool:
         fields = asdict(resource_acl)
@@ -77,7 +67,19 @@ class MongoResourceAclRepository(ResourceAclRepository):
         await self._collection.delete_many({"resource_id": resource_id})
 
 
-def _to_domain(record: Mapping[str, Any]) -> ResourceAcl:
+def read_candidate_filter(scope: PermissionScope) -> dict:
+    """Mongo 正向授权候选条件，供单独读取和与发布状态联合查询复用。"""
+    alternatives = [
+        {"owner_id": scope.user_id},
+        {"readable_users": scope.user_id},
+    ]
+    joined = scope.joined_group_ids
+    if joined:
+        alternatives.append({"group_acls.group_id": {"$in": list(joined)}})
+    return {"$or": alternatives}
+
+
+def decode_resource_acl(record: Mapping[str, Any]) -> ResourceAcl:
     # 权限字段缺失时拒绝整个投影，尤其不能把缺失的市场版本视为无限制。
     return ResourceAcl(
         resource_id=record["resource_id"],
