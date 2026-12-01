@@ -3,7 +3,7 @@
 from rag.core.persistence.neo4j import Neo4jGraphStorage
 from rag.domain.models import GraphNode
 from rag.core.filters import FilterCondition, MetadataFilter, MetadataFilters
-from rag.domain.storage.graph import GraphSourceProjection
+from rag.domain.storage.graph import GraphFactSource, GraphSourceProjection
 
 
 async def test_nested_filters_and_parameter_safety(driver):
@@ -36,7 +36,7 @@ async def test_nested_filters_and_parameter_safety(driver):
 
     # 缺失属性先按 false 处理，再由 NOT 取反；用户提供的键和值仍作参数传递。
     assert await storage.get_nodes([matching.id, other.id], filters=filters) == [
-        matching
+        GraphFactSource(matching.id, "matching")
     ]
     _, query, parameters = driver.calls[-1]
     assert key not in query and value not in query

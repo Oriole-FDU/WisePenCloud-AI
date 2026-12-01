@@ -339,14 +339,11 @@ async def test_invalid_direction_fails_before_io(graph_env):
     env.graph.get_neighbors.assert_not_awaited()
 
 
-async def test_category_hint_can_be_selected_when_visible_relation_does_not_exist(
+async def test_explicit_relation_type_can_return_only_the_seed(
         graph_env,
 ):
     env = graph_env
     other = env.facts[1][0][1]
-    assert ("supplies", "both") in [
-        (option.relation_type, option.direction) for option in other.relations
-    ]
     result = await env.traversal.traverse(
         [other.id],
         snapshot=env.snapshot(),

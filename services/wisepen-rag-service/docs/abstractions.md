@@ -107,16 +107,14 @@ metadata，见[示例](employment.md)。更改 metadata/type 的摄入效果要�
 | [ContentReader/Writer](../src/rag/domain/storage/content.py) | get_documents、get_chunks、get_revision_chunks、upsert_*、delete_*       | 读写完整事实；批量去重保序、缺失省略；revision Chunk 按 chunk_index 升序 |
 | [VectorReader/Writer](../src/rag/domain/storage/vector.py)   | query、upsert、delete                                                    | 候选投影；写/删确认后返回 None，删除要求非空条件                         |
 | VectorStorage                                         | collection、ensure_collection(metadata_index_fields)                     | 实例绑定集合；必填 list[IndexableField]，空列表仍初始化/核对向量配置     |
-| [GraphReader/Writer](../src/rag/domain/storage/graph.py) | get_nodes、get_relations、get_neighbors、replace_sources、delete_sources | 来源描述独立；replace_sources 只替换传入来源，含空事实；写入返回 None    |
+| [GraphReader/Writer](../src/rag/domain/storage/graph.py) | get_nodes、get_relations、get_neighbors、replace_sources、delete_sources | 读取返回事实 ID 与来源 Chunk ID；replace_sources 只替换传入来源，含空事实 |
 | GraphStorage                                          | ensure_schema()                                                          | 组合图读写端口；必须实现显式 schema 初始化，可重复调用，失败传播         |
 
 Mongo、Qdrant、Neo4j 的 SDK 转换在 [core/persistence](../src/rag/core/persistence/__init__.py)。业务扩展使用 IndexKind，不导入数据库 SDK
 索引类型。Qdrant 普通集合 named vectors 为 dense/sparse，sparse 使用服务端 qdrant/bm25 与 cloud_inference；全部必需向量成功才返回，不降级
 dense-only。
 
-Mongo 实体位于 `domain/entities`，由 Beanie 管理日常实体操作：普通读取使用 `find`/`find_one`，删除使用 query `delete`，新建 publication
-状态通过实体实例的 `insert()` 创建。需要保留批量与条件原子语义的写入使用对应实体的 `get_pymongo_collection()`：内容批量
-ReplaceOne、ACL revision 条件 upsert、publication CAS。存储端口不暴露 Beanie 或 PyMongo 类型。
+Mongo 仓储以 PyMongo 读取并还原领域模型。内容批量写入、ACL revision 条件更新和 publication CAS 由具体仓储执行，存储端口使用领域类型。
 
 Kafka 客户端位于 [core/kafka.py](../src/rag/core/kafka.py) (`KafkaConsumerClient`)，不通过领域接口间接抽象。
 运行方法签名为 `async run(handler: Callable[[dict[str, object]], Awaitable[object]], *, started: asyncio.Event | None = None) -> None`。
@@ -132,7 +130,7 @@ Qdrant 每批 wait=True 并核对 completed；Neo4j 来源批使用显式事务�
 
 Common [Candidate/检索 Pipeline](../../wisepen-common/src/common/utils/retrieval/__init__.py) 提供
 candidate_id/payload/rank/score、融合、重排及多样化。RAG 的 [ChunkRetriever](../src/rag/application/chunk/retriever.py)
-和 [GraphRetriever](../src/rag/application/graph/retriever.py) 实现 [Retriever Protocol](../src/rag/domain/interfaces/retriever.py)，只做种子召回。
+和 [GraphRetriever](../src/rag/application/graph/retriever.py) 继承 Common 的 Retriever，负责种子召回。
 
 `from_storage(...)` 固定本次 mode、预算、filters、include_embedding 和共享依赖；`retrieve(query: str)` 只接收字符串。application
 每次直接构造组件，把 ResourceSnapshot 留在异步 prepare_candidates 中；不使用 retriever_factory、请求缓存或全局 context。

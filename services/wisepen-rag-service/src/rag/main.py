@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 
-from beanie import init_beanie
 from fastapi import FastAPI
 
 from common.logger import error, info, setup_logging_intercept
@@ -25,13 +24,8 @@ from rag.api.router import api_router
 from rag.container import container
 from rag.core.config.app_settings import settings
 from rag.core.config.nacos import nacos_client_manager
+from rag.core.persistence.mongo import ensure_indexes
 from rag.extensions import register_extensions
-from rag.domain.entities import (
-    ChunkEntity,
-    DocumentEntity,
-    ResourceAclEntity,
-    ResourcePublicationEntity,
-)
 
 
 async def _run_background(name: str, run: Callable[[], Awaitable[None]]) -> None:
@@ -77,16 +71,7 @@ async def lifespan(app: FastAPI):
 
             # 存储层探活与索引/集合初始化
             await mongo.admin.command("ping")
-            # Beanie 统一声明自有集合和索引；外部资源库仍由上游管理。
-            await init_beanie(
-                database=container.database(),
-                document_models=[
-                    DocumentEntity,
-                    ChunkEntity,
-                    ResourceAclEntity,
-                    ResourcePublicationEntity,
-                ],
-            )
+            await ensure_indexes(container.database())
             for collection in container.vector_collections():
                 await collection.storage.ensure_collection(
                     collection.metadata_index_fields

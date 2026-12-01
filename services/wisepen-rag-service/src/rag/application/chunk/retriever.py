@@ -74,7 +74,7 @@ class ChunkRetriever(Retriever[VectorMatch]):
             if embedding_client is None:
                 raise ValueError("dense and hybrid modes require an embedding client")
             retrievers.append(
-                _DenseRetriever(
+                _VectorRoute(
                     reader=reader,
                     embedding_client=embedding_client,
                     top_k=dense_k,
@@ -84,7 +84,7 @@ class ChunkRetriever(Retriever[VectorMatch]):
             )
         if mode in {ChunkRetrievalMode.SPARSE, ChunkRetrievalMode.HYBRID}:
             retrievers.append(
-                _SparseRetriever(
+                _VectorRoute(
                     reader=reader,
                     top_k=sparse_k,
                     filters=filters,
@@ -109,17 +109,17 @@ class ChunkRetriever(Retriever[VectorMatch]):
         return (await self._retriever.retrieve(query))[: self.top_k]
 
 
-class _DenseRetriever(Retriever[VectorMatch]):
-    """生成本次查询 embedding 后召回；供应商响应错误与 Indexer 使用相同合同。"""
+class _VectorRoute(Retriever[VectorMatch]):
+    """两路共用候选构造，只有 dense 路线注入 embedding 客户端。"""
 
     def __init__(
         self,
         *,
         reader: VectorReader,
-        embedding_client: EmbeddingClient,
         top_k: int,
         filters: MetadataFilters | None,
         include_embedding: bool,
+        embedding_client: EmbeddingClient | None = None,
     ) -> None:
         super().__init__(top_k=top_k)
         self._reader = reader
@@ -128,11 +128,18 @@ class _DenseRetriever(Retriever[VectorMatch]):
         self._include_embedding = include_embedding
 
     async def retrieve(self, query: str) -> list[Candidate[VectorMatch]]:
-        embedding = await _embed_query(self._embedding_client, query)
+        embedding = None
+        if self._embedding_client is not None:
+            try:
+                vectors = await self._embedding_client.embed(texts=[query])
+            except ValueError as exc:
+                raise RuntimeError("invalid embedding response") from exc
+            embedding = vectors[0]
 
         matches = await self._reader.query(
             VectorQuery(
                 embedding=embedding,
+                text=query if self._embedding_client is None else None,
                 top_k=self.top_k,
                 filters=self._filters,
                 include_embedding=self._include_embedding,
@@ -142,43 +149,3 @@ class _DenseRetriever(Retriever[VectorMatch]):
             Candidate(match.record_id, match, rank, match.score)
             for rank, match in enumerate(matches, start=1)
         ]
-
-
-class _SparseRetriever(Retriever[VectorMatch]):
-    """将查询原文交给仓储 sparse 路线，不生成或替换候选 embedding。"""
-
-    def __init__(
-        self,
-        *,
-        reader: VectorReader,
-        top_k: int,
-        filters: MetadataFilters | None,
-        include_embedding: bool,
-    ) -> None:
-        super().__init__(top_k=top_k)
-        self._reader = reader
-        self._filters = filters
-        self._include_embedding = include_embedding
-
-    async def retrieve(self, query: str) -> list[Candidate[VectorMatch]]:
-        matches = await self._reader.query(
-            VectorQuery(
-                text=query,
-                top_k=self.top_k,
-                filters=self._filters,
-                include_embedding=self._include_embedding,
-            )
-        )
-        return [
-            Candidate(match.record_id, match, rank, match.score)
-            for rank, match in enumerate(matches, start=1)
-        ]
-
-
-async def _embed_query(embedding_client: EmbeddingClient, query: str) -> list[float]:
-    """响应合同由 Common 核对；这里只把响应 ValueError 转为可重试的后端失败。"""
-    try:
-        vectors = await embedding_client.embed(texts=[query])
-    except ValueError as exc:
-        raise RuntimeError("invalid embedding response") from exc
-    return vectors[0]

@@ -117,17 +117,15 @@ class MemoryDriver:
             for row in parameters["rows"]:
                 state["sources"][row["chunk_id"]] = {
                     "properties": row["properties"],
-                    "nodes": {},
-                    "edges": {},
+                    "nodes": set(),
+                    "edges": set(),
                 }
         elif operation == "upsert_nodes":
             written = 0
             for row in parameters["rows"]:
-                for node in row["nodes"]:
-                    state["nodes"].add(node["node_id"])
-                    state["sources"][row["chunk_id"]]["nodes"][node["node_id"]] = node[
-                        "payload"
-                    ]
+                for node_id in row["nodes"]:
+                    state["nodes"].add(node_id)
+                    state["sources"][row["chunk_id"]]["nodes"].add(node_id)
                     written += 1
             records = [{"written": written if self.bad_count != operation else 0}]
         elif operation == "upsert_edges":
@@ -143,9 +141,7 @@ class MemoryDriver:
                             edge["target_id"],
                             edge["relation_type"],
                         )
-                        state["sources"][row["chunk_id"]]["edges"][edge["edge_id"]] = (
-                            edge["payload"]
-                        )
+                        state["sources"][row["chunk_id"]]["edges"].add(edge["edge_id"])
                         written += 1
             records = [{"written": written if self.bad_count != operation else 0}]
         elif operation == "cleanup_relations":
@@ -185,8 +181,8 @@ class MemoryDriver:
             for chunk_id, source in state["sources"].items():
                 if matches(expression, parameters, source["properties"]):
                     records.extend(
-                        {"id": fact_id, "chunk_id": chunk_id, "payload": payload}
-                        for fact_id, payload in source[field].items()
+                        {"id": fact_id, "chunk_id": chunk_id}
+                        for fact_id in source[field]
                         if fact_id in candidates
                     )
             if operation == "get_neighbors":

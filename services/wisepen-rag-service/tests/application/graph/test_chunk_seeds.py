@@ -173,7 +173,7 @@ async def test_hidden_sources_do_not_prove_connections(
         hidden,
 ):
     env = graph_env
-    # a 仍提供人员实体，只有 c 能为其关系背书；写入时的本体提示保持存在。
+    # a 仍提供人员实体，只有 c 提供该关系的来源。
     env.chunks[0].metadata["relationships"] = []
     await storage.upsert_chunks([env.chunks[0]])
     if hidden == "denied":
@@ -188,7 +188,6 @@ async def test_hidden_sources_do_not_prove_connections(
         "query", snapshot=env.snapshot(), mode="dense", top_k=1
     )
     assert hits[0].seed_entities[0].relations == []
-    assert env.chunks[0].metadata["entities"][0]["relations"]
     assert "entities" not in hits[0].metadata
 
 

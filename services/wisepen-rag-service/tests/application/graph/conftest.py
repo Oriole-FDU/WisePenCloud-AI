@@ -14,6 +14,7 @@ from rag.application.graph import GraphRetrieval, GraphTraversal
 from rag.core.filters import FilterOperator, MetadataFilter, MetadataFilters
 from rag.domain.models import RelationSpec
 from rag.domain.storage.graph import (
+    GraphFactSource,
     GraphDirection,
     GraphVectorKind,
     entity_vector_text,
@@ -56,14 +57,14 @@ class MemoryGraph:
 
     async def _nodes(self, ids, **kwargs):
         return sorted(
-            (node for node in self.nodes if node.id in ids),
-            key=lambda node: (ids.index(node.id), node.source_id),
+            (GraphFactSource(node.id, node.source_id) for node in self.nodes if node.id in ids),
+            key=lambda source: (ids.index(source.id), source.chunk_id),
         )
 
     async def _relations(self, ids, **kwargs):
         return sorted(
-            (edge for edge in self.edges if edge.id in ids),
-            key=lambda edge: (ids.index(edge.id), edge.source_ids),
+            (GraphFactSource(edge.id, edge.source_ids[0]) for edge in self.edges if edge.id in ids),
+            key=lambda source: (ids.index(source.id), source.chunk_id),
         )
 
     async def _neighbors(
@@ -84,8 +85,8 @@ class MemoryGraph:
         if limit is not None:
             selected = selected[:limit]
         return sorted(
-            (edge for edge in edges if edge.id in selected),
-            key=lambda edge: (edge.id, edge.source_ids),
+            (GraphFactSource(edge.id, edge.source_ids[0]) for edge in edges if edge.id in selected),
+            key=lambda source: (source.id, source.chunk_id),
         )
 
 

@@ -46,7 +46,7 @@ def runtime(monkeypatch, platform_settings):
     monkeypatch.setenv("no_proxy", "")
     monkeypatch.delitem(sys.modules, "rag.main", raising=False)
     main = importlib.import_module("rag.main")
-    monkeypatch.setattr(main, "init_beanie", AsyncMock())
+    monkeypatch.setattr(main, "ensure_indexes", AsyncMock())
     container = Container(settings=platform_settings)
     container.database.override(providers.Object(object()))
     mongo = SimpleNamespace(
@@ -159,13 +159,16 @@ async def test_kafka_off_gc_always_starts_and_ready_does_not_wait_for_first_roun
     for client in env.clients[3:]:
         client.close.assert_not_awaited()
     env.stores["vector_storage"].ensure_collection.assert_awaited_once_with(
-        [IndexableField("resource_id", IndexKind.KEYWORD)]
+        [
+            IndexableField("resource_id", IndexKind.KEYWORD),
+            IndexableField("content_revision", IndexKind.KEYWORD),
+        ]
     )
     for name in ("entity_vector_storage", "relationship_vector_storage"):
         env.stores[name].ensure_collection.assert_awaited_once_with(
             [
                 IndexableField(name, IndexKind.KEYWORD)
-                for name in ("resource_id", "chunk_id", "ontology_name")
+                for name in ("resource_id", "content_revision", "chunk_id", "ontology_name")
             ]
         )
 
@@ -254,7 +257,7 @@ async def test_initialization_failure_cleans_created_clients_and_never_ready(
     if stage == "mongo":
         env.clients[0].admin.command.side_effect = OSError("init")
     elif stage == "mongo_indexes":
-        env.main.init_beanie.side_effect = OSError("init")
+        env.main.ensure_indexes.side_effect = OSError("init")
     elif stage == "pipeline":
         env.container.pipeline.override(
             providers.Callable(Mock(side_effect=OSError("init")))

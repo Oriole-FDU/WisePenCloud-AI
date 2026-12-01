@@ -25,7 +25,7 @@ class GraphDirection(StrEnum):
 
 @dataclass(slots=True)
 class GraphRelationOption:
-    """类别允许的谓词与方向提示"""
+    """当前可见关系的谓词与方向。"""
 
     relation_type: str
     direction: GraphDirection
@@ -40,9 +40,6 @@ class GraphNode:
     ontology_name: str | None = None  # 本体 domain，参与实体身份。
     category: str | None = None  # 实体类别；本体抽取必须提供合法类别。
     description: str | None = None  # 正文支持的描述，不影响身份。
-    relations: list[GraphRelationOption] = field(
-        default_factory=list
-    )  # 写入时的类别关系提示。
 
     @property
     def id(self) -> str:
@@ -180,20 +177,6 @@ class Ontology:
         """在本体内构造实体，namespace 由本体绑定，不由模型指定。"""
         node = GraphNode(name, source_id, self.domain, category, description)
         self.validate_node(node)
-        for spec in self.relation_specs.values():
-            outgoing = not spec.allowed_sources or category in spec.allowed_sources
-            incoming = not spec.allowed_targets or category in spec.allowed_targets
-            if outgoing or incoming:
-                direction = (
-                    GraphDirection.BOTH
-                    if outgoing and incoming
-                    else GraphDirection.OUTGOING
-                    if outgoing
-                    else GraphDirection.INCOMING
-                )
-                node.relations.append(
-                    GraphRelationOption(spec.relation_type, direction)
-                )
         return node
 
     def create_edge(

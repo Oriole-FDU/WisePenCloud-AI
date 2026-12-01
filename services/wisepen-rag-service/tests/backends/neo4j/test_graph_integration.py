@@ -14,7 +14,7 @@ from rag.application.gc import GcReport, ResourceGarbageCollector
 from rag.core.persistence.neo4j import Neo4jGraphStorage
 from rag.domain.models import GraphEdge, GraphNode
 from rag.core.filters import MetadataFilter, MetadataFilters
-from rag.domain.storage.graph import GraphDirection, GraphSourceProjection
+from rag.domain.storage.graph import GraphDirection, GraphFactSource, GraphSourceProjection
 
 pytestmark = pytest.mark.neo4j_integration
 
@@ -104,11 +104,11 @@ async def test_real_gc_shared_contributions_then_orphan_cleanup(real_storage):
     )
     assert await gc.collect() == GcReport(1, 1, 0)
     assert [
-               node.source_id for node in await storage.get_nodes([first.nodes[0].id])
+               node.chunk_id for node in await storage.get_nodes([first.nodes[0].id])
            ] == ["second"]
     assert [
-               edge.source_ids for edge in await storage.get_relations([first.edges[0].id])
-           ] == [["second"]]
+               edge.chunk_id for edge in await storage.get_relations([first.edges[0].id])
+           ] == ["second"]
     store.list_destroyed_resource_ids.side_effect = [["live"], []]
     assert await gc.collect() == GcReport(1, 1, 0)
     async with driver.session(database=database) as session:
@@ -130,17 +130,15 @@ async def test_real_shared_provenance_replacement_reading_and_orphan_cleanup(
     await storage.replace_sources([first, second])
     await storage.replace_sources([first])
     assert await storage.get_nodes([first.nodes[0].id]) == [
-        first.nodes[0],
-        second.nodes[0],
+        GraphFactSource(first.nodes[0].id, "a"),
+        GraphFactSource(first.nodes[0].id, "b"),
     ]
-    assert await storage.get_relations([first.edges[0].id]) == [
-        first.edges[0],
-        second.edges[0],
+    sources = [
+        GraphFactSource(first.edges[0].id, "a"),
+        GraphFactSource(first.edges[0].id, "b"),
     ]
-    assert await storage.get_neighbors([first.nodes[0].id], limit=1) == [
-        first.edges[0],
-        second.edges[0],
-    ]
+    assert await storage.get_relations([first.edges[0].id]) == sources
+    assert await storage.get_neighbors([first.nodes[0].id], limit=1) == sources
     assert (
             await storage.get_neighbors(
                 [first.nodes[0].id], direction=GraphDirection.INCOMING
@@ -149,13 +147,13 @@ async def test_real_shared_provenance_replacement_reading_and_orphan_cleanup(
     )
     assert await storage.get_neighbors(
         [first.nodes[1].id], direction=GraphDirection.INCOMING
-    ) == [first.edges[0], second.edges[0]]
+    ) == sources
     selected = MetadataFilters([MetadataFilter("resource_id", "doc-b")])
     assert await storage.get_nodes([first.nodes[0].id], filters=selected) == [
-        second.nodes[0]
+        GraphFactSource(first.nodes[0].id, "b")
     ]
     await storage.replace_sources([GraphSourceProjection("a", first.metadata)])
-    assert await storage.get_relations([first.edges[0].id]) == second.edges
+    assert await storage.get_relations([first.edges[0].id]) == sources[1:]
     await storage.delete_sources(selected)
     assert await storage.get_nodes([first.nodes[0].id, first.nodes[1].id]) == []
     async with driver.session(database=database) as session:
@@ -170,20 +168,20 @@ async def test_real_failed_second_batch_retains_old_and_previous_commit(real_sto
     storage, _, _, _ = real_storage
     first, second = make_source("a", "doc-a"), make_source("b", "doc-b")
     await storage.replace_sources([first, second])
-    updated = replace(
-        first, nodes=[replace(first.nodes[0], description="已更新"), first.nodes[1]]
-    )
+    new_node = replace(first.nodes[0], name="已更新")
+    new_edge = replace(first.edges[0], source_id=new_node.id)
+    updated = replace(first, nodes=[new_node, first.nodes[1]], edges=[new_edge])
     # 直接调用 Writer 模拟不完整端点：MATCH 不能静默丢写，计数不符回滚第二批。
     malformed = replace(second, edges=[replace(second.edges[0], target_id="missing")])
     with pytest.raises(RuntimeError, match="all relationship facts"):
         await storage.replace_sources([updated, malformed])
-    assert await storage.get_nodes([first.nodes[0].id]) == [
-        updated.nodes[0],
-        second.nodes[0],
+    assert await storage.get_nodes([new_node.id, first.nodes[0].id]) == [
+        GraphFactSource(new_node.id, "a"),
+        GraphFactSource(second.nodes[0].id, "b"),
     ]
-    assert await storage.get_relations([first.edges[0].id]) == [
-        first.edges[0],
-        second.edges[0],
+    assert await storage.get_relations([new_edge.id, second.edges[0].id]) == [
+        GraphFactSource(new_edge.id, "a"),
+        GraphFactSource(second.edges[0].id, "b"),
     ]
 
 
@@ -218,24 +216,26 @@ async def test_real_indexer_cross_document_path_and_namespace_isolation(
     await GraphIndexer(ontology=graph_ontology, writer=storage).index(chunks)
     selected = MetadataFilters([MetadataFilter("ontology_name", graph_ontology.domain)])
     assert await storage.get_nodes([first.nodes[0].id], filters=selected) == [
-        first.nodes[0]
+        GraphFactSource(first.nodes[0].id, "a")
     ]
     assert (
             await storage.get_relations([first.edges[0].id], filters=selected)
-            == first.edges
+            == [GraphFactSource(first.edges[0].id, "a")]
     )
     assert (
             await storage.get_neighbors([first.nodes[0].id], filters=selected)
-            == first.edges
+            == [GraphFactSource(first.edges[0].id, "a")]
     )
     denied = MetadataFilters([MetadataFilter("ontology_name", "other")])
     assert await storage.get_nodes([first.nodes[0].id], filters=denied) == []
     assert await storage.get_relations([first.edges[0].id], filters=denied) == []
     assert await storage.get_neighbors([first.nodes[0].id], filters=denied) == []
-    hop = await storage.get_neighbors([first.nodes[0].id])
     assert await storage.get_neighbors(
-        [hop[0].target_id], direction=GraphDirection.INCOMING
-    ) == [first.edges[0], second.edges[0]]
+        [first.nodes[1].id], direction=GraphDirection.INCOMING
+    ) == [
+        GraphFactSource(first.edges[0].id, "a"),
+        GraphFactSource(second.edges[0].id, "b"),
+    ]
     separate = Neo4jGraphStorage(
         driver=driver, database=database, graph_name=f"{graph_name}_separate"
     )

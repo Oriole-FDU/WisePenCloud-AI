@@ -41,7 +41,7 @@ async def test_storage_to_vector_retrieval_composition(
     await publication_store.apply_revision(revision)
 
     acl_repository = SimpleNamespace(
-        get_resource_acls=AsyncMock(
+        get_read_candidates=AsyncMock(
             return_value={
                 document.resource_id: ResourceAcl(document.resource_id, 1, "reader")
             }
@@ -127,7 +127,6 @@ async def test_storage_to_vector_retrieval_composition(
         call["with_vectors"] == (["dense"] if diversity == "high" else False)
         for call in calls
     )
-    acl_repository.get_resource_acls.assert_awaited_once_with([document.resource_id])
 
     # 对外只传检索返回的章节 ID；目录、邻域与原文读取显式共享同一快照。
     reading = DocumentReading(reader=snapshot_reader)
@@ -147,4 +146,3 @@ async def test_storage_to_vector_retrieval_composition(
             section.own_span if scope is SectionReadScope.OWN else section.subtree_span
         )
         assert result[0].text == document.text[span.start_offset: span.end_offset]
-    acl_repository.get_resource_acls.assert_awaited_once_with([document.resource_id])

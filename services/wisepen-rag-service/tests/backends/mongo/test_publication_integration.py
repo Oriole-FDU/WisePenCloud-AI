@@ -9,7 +9,6 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from beanie import init_beanie
 from pydantic import TypeAdapter
 from pymongo import AsyncMongoClient
 from pymongo.errors import DuplicateKeyError
@@ -17,10 +16,9 @@ from pymongo.errors import DuplicateKeyError
 from rag.application.gc import GcReport, ResourceGarbageCollector
 from rag.application.publication import DocumentPublication
 from rag.domain.models.publication import PublicationAction, PublicationStateChangedError, ResourcePublicationState
-from rag.core.persistence.mongo import MongoContentStorage, MongoPublicationStore
+from rag.core.persistence.mongo import MongoContentStorage, MongoPublicationStore, ensure_indexes
 from rag.core.persistence.mongo.acl import MongoResourceAclRepository
 from rag.domain.models import ContentRevision
-from rag.domain.entities import ChunkEntity, DocumentEntity, ResourceAclEntity, ResourcePublicationEntity
 from rag.application.publication.ingestion import MarkdownChunker
 from rag.application.publication.ingestion import ChunkFactsIndexer
 from rag.application.publication.ingestion import IngestionPipeline
@@ -37,8 +35,8 @@ async def mongo_publication():
     database_name = f"codex_rag_publication_test_{uuid4().hex}"
     database = client[database_name]
     try:
-        await init_beanie(database=database, document_models=[DocumentEntity, ChunkEntity, ResourceAclEntity, ResourcePublicationEntity])
-        store = MongoPublicationStore()
+        await ensure_indexes(database)
+        store = MongoPublicationStore(database)
         yield store, database
     finally:
         try:
@@ -58,8 +56,8 @@ async def test_real_gc_keyset_all_revisions_local_acl_and_permanent_markers(
         mongo_publication,
 ):
     store, database = mongo_publication
-    storage = MongoContentStorage()
-    acls = MongoResourceAclRepository()
+    storage = MongoContentStorage(database)
+    acls = MongoResourceAclRepository(database)
     for resource in ("c", "a", "b", "live"):
         for version in (1, 2):
             from rag.application.publication import DocumentReadyEvent
@@ -132,7 +130,7 @@ async def test_real_initial_stage_competition_never_overwrites_higher_version(
 @pytest.mark.parametrize("operation", ["stage", "apply"])
 @pytest.mark.parametrize("change", ["newer", "destroyed"])
 async def test_real_conditional_update_blocks_interleaved_state_change(
-        mongo_publication, monkeypatch, operation, change
+        mongo_publication, operation, change
 ):
     store, database = mongo_publication
     await store.stage_revision(revision())
@@ -150,14 +148,10 @@ async def test_real_conditional_update_blocks_interleaved_state_change(
             await store.destroy_resources(["resource"])
         return await collection.update_one(*args, **kwargs)
 
-    racing_collection = SimpleNamespace(update_one=raced_update)
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            ResourcePublicationEntity,
-            "get_pymongo_collection",
-            classmethod(lambda cls: racing_collection),
-        )
-        racing_store = MongoPublicationStore()
+    racing_collection = SimpleNamespace(
+        find_one=collection.find_one, update_one=raced_update
+    )
+    racing_store = MongoPublicationStore({"resource_publications": racing_collection})
     if operation == "stage":
         action = await racing_store.stage_revision(candidate)
     else:
@@ -195,7 +189,7 @@ async def test_real_content_with_fake_projection_publishes_and_preserves_old_app
         mongo_publication, document
 ):
     store, database = mongo_publication
-    content = MongoContentStorage()
+    content = MongoContentStorage(database)
     projection = SimpleNamespace(index=AsyncMock())
     publication = DocumentPublication(
         store=store,

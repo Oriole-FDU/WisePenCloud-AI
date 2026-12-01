@@ -1,11 +1,12 @@
 """Mongo ACL 投影仓储。"""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from typing import Any
 
+from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
-from rag.domain.entities import ResourceAclEntity
 from rag.domain.models.acl import GroupResourceAcl, PermissionScope, ResourceAcl
 from rag.domain.storage.acl import ResourceAclRepository
 
@@ -13,8 +14,8 @@ from rag.domain.storage.acl import ResourceAclRepository
 class MongoResourceAclRepository(ResourceAclRepository):
     """保存和读取本地 ACL 投影。"""
 
-    def __init__(self) -> None:
-        self._collection = ResourceAclEntity.get_pymongo_collection()
+    def __init__(self, database: AsyncDatabase) -> None:
+        self._collection = database["resource_acls"]
 
     async def get_resource_acls(
         self,
@@ -48,32 +49,12 @@ class MongoResourceAclRepository(ResourceAclRepository):
         return {record["resource_id"]: _to_domain(record) for record in records}
 
     async def save(self, resource_acl: ResourceAcl) -> bool:
-        # 构造更新字段（不含 resource_id，它由 $setOnInsert 负责）
-        fields = {
-            "acl_revision": resource_acl.acl_revision,
-            "owner_id": resource_acl.owner_id,
-            "readable_users": list(resource_acl.readable_users),
-            "excluded_read_users": list(resource_acl.excluded_read_users),
-            "group_acls": [
-                {
-                    "group_id": group_acl.group_id,
-                    "default_readable": group_acl.default_readable,
-                    "readable_users": list(group_acl.readable_users),
-                    "excluded_read_users": list(group_acl.excluded_read_users),
-                    "market_offer_version": group_acl.market_offer_version,
-                }
-                for group_acl in resource_acl.group_acls
-            ],
-        }
-
-        # 仅当新 revision 不小于旧值（或旧值不存在）时才更新，实现乐观并发控制
+        fields = asdict(resource_acl)
+        resource_id = fields.pop("resource_id")
+        # 同版本允许重放；迟到的旧事件不得覆盖新权限。
         revision_filter = {
-            "resource_id": resource_acl.resource_id,
-            "$or": [
-                {"acl_revision": {"$lt": resource_acl.acl_revision}},
-                {"acl_revision": {"$exists": False}},
-                {"acl_revision": resource_acl.acl_revision},
-            ],
+            "resource_id": resource_id,
+            "acl_revision": {"$lte": resource_acl.acl_revision},
         }
 
         try:
@@ -81,7 +62,7 @@ class MongoResourceAclRepository(ResourceAclRepository):
                 revision_filter,
                 {
                     "$set": fields,
-                    "$setOnInsert": {"resource_id": resource_acl.resource_id},
+                    "$setOnInsert": {"resource_id": resource_id},
                 },
                 upsert=True,
             )
@@ -93,11 +74,11 @@ class MongoResourceAclRepository(ResourceAclRepository):
         return bool(result.matched_count or result.upserted_id is not None)
 
     async def delete(self, resource_id: str) -> None:
-        await ResourceAclEntity.find({"resource_id": resource_id}).delete()
+        await self._collection.delete_many({"resource_id": resource_id})
 
 
 def _to_domain(record: Mapping[str, Any]) -> ResourceAcl:
-    """还原内部完整投影；类型由权威解析和本仓储 writer 保证，不再逐字段验证。"""
+    # 权限字段缺失时拒绝整个投影，尤其不能把缺失的市场版本视为无限制。
     return ResourceAcl(
         resource_id=record["resource_id"],
         acl_revision=record["acl_revision"],
@@ -106,12 +87,11 @@ def _to_domain(record: Mapping[str, Any]) -> ResourceAcl:
         excluded_read_users=record["excluded_read_users"],
         group_acls=[
             GroupResourceAcl(
-                group_id=group["group_id"],
-                default_readable=group["default_readable"],
-                readable_users=group["readable_users"],
-                excluded_read_users=group["excluded_read_users"],
-                # 新字段依赖旧投影重同步补齐，缺项不推断为普通群组权限。
-                market_offer_version=group["market_offer_version"],
+                group["group_id"],
+                group["default_readable"],
+                group["readable_users"],
+                group["excluded_read_users"],
+                group["market_offer_version"],
             )
             for group in record["group_acls"]
         ],

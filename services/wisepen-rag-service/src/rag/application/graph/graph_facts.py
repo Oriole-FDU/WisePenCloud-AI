@@ -9,7 +9,7 @@ from rag.domain.models import (
     GraphRelationOption,
     parse_graph_facts,
 )
-from rag.domain.storage.graph import GraphDirection, GraphReader
+from rag.domain.storage.graph import GraphDirection, GraphFactSource, GraphReader
 
 
 class GraphFactLoader:
@@ -84,27 +84,20 @@ class GraphFactLoader:
         projections = await self.graph_reader.get_nodes(
             node_ids, filters=self.filters
         )
-        await self.load_chunks([node.source_id for node in projections])
+        await self.load_chunks([source.chunk_id for source in projections])
+        return [
+            facts[0][source.id]
+            for source in projections
+            if (facts := self.facts.get(source.chunk_id)) and source.id in facts[0]
+        ]
 
-        nodes = []
-        for projection in projections:
-            facts = self.facts.get(projection.source_id)
-            node = facts[0].get(projection.id) if facts is not None else None
-            if node is not None:
-                nodes.append(node)
-        return nodes
-
-    async def read_edges(self, projections: list[GraphEdge]) -> list[GraphEdge]:
-        """投影只提供关系 ID 与来源；描述等内容始终取当前 Mongo 事实。"""
-        await self.load_chunks([edge.source_ids[0] for edge in projections])
-
-        edges = []
-        for projection in projections:
-            facts = self.facts.get(projection.source_ids[0])
-            edge = facts[1].get(projection.id) if facts is not None else None
-            if edge is not None:
-                edges.append(edge)
-        return edges
+    async def read_edges(self, projections: list[GraphFactSource]) -> list[GraphEdge]:
+        await self.load_chunks([source.chunk_id for source in projections])
+        return [
+            facts[1][source.id]
+            for source in projections
+            if (facts := self.facts.get(source.chunk_id)) and source.id in facts[1]
+        ]
 
     async def visible_connections(
         self, node_ids: list[str]

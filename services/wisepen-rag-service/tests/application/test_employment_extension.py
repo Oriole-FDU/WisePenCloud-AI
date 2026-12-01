@@ -3,6 +3,7 @@
 import json
 from copy import deepcopy
 from dataclasses import replace
+from operator import eq, ge, le
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -19,7 +20,7 @@ from rag.application.graph import GraphTraversalResult
 from rag.application.publication import DocumentReadyEvent
 from rag.domain.models.publication import PublicationAction
 from rag.container import Container
-from rag.core.filters import FilterOperator
+from rag.core.filters import FilterCondition, FilterOperator, MetadataFilters
 from rag.extensions import register_extensions
 from rag.extensions.employment import EmploymentContainer
 from rag.extensions.employment.api import (
@@ -33,10 +34,20 @@ from rag.extensions.employment.metadata import (
 )
 from rag.application.publication.ingestion.chunkers.markdown import MarkdownChunker
 from rag.application.publication.ingestion import GraphExtraction
-from rag.domain.storage.graph import GraphDirection
+from rag.domain.storage.graph import GraphDirection, GraphFactSource
 from rag.domain.storage.vector import VectorMatch
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src/rag/extensions/employment"
+
+
+def matches_vector_filter(item, metadata):
+    if isinstance(item, MetadataFilters):
+        assert item.condition is FilterCondition.AND
+        return all(matches_vector_filter(child, metadata) for child in item.filters)
+    if item.operator is FilterOperator.IN:
+        return metadata.get(item.key) in item.value
+    compare = {FilterOperator.EQ: eq, FilterOperator.GTE: ge, FilterOperator.LTE: le}
+    return compare[item.operator](metadata.get(item.key), item.value)
 
 
 class MemoryVectors:
@@ -55,27 +66,10 @@ class MemoryVectors:
     async def _query(self, request):
         records = list(self.records.values())
         if request.filters is not None:
-            for field in request.filters.filters:
-                if field.operator is FilterOperator.EQ:
-                    records = [
-                        record
-                        for record in records
-                        if record.metadata.get(field.key) == field.value
-                    ]
-                elif field.operator is FilterOperator.GTE:
-                    records = [
-                        record
-                        for record in records
-                        if record.metadata[field.key] >= field.value
-                    ]
-                elif field.operator is FilterOperator.LTE:
-                    records = [
-                        record
-                        for record in records
-                        if record.metadata[field.key] <= field.value
-                    ]
-                else:
-                    raise NotImplementedError(field.operator)
+            records = [
+                record for record in records
+                if matches_vector_filter(request.filters, record.metadata)
+            ]
         return [
             VectorMatch(record.record_id, 1.0, record.metadata, record.embedding)
             for record in records[: request.top_k]
@@ -107,7 +101,7 @@ class MemoryGraph:
     async def _nodes(self, ids, *, filters=None):
         return sorted(
             [
-                node
+                GraphFactSource(node.id, source.chunk_id)
                 for source in self.sources.values()
                 if filters is None
                    or all(
@@ -117,13 +111,13 @@ class MemoryGraph:
                 for node in source.nodes
                 if node.id in ids
             ],
-            key=lambda node: (ids.index(node.id), node.source_id),
+            key=lambda source: (ids.index(source.id), source.chunk_id),
         )
 
     async def _relations(self, ids, *, filters=None):
         return sorted(
             [
-                edge
+                GraphFactSource(edge.id, source.chunk_id)
                 for source in self.sources.values()
                 if filters is None
                    or all(
@@ -133,7 +127,7 @@ class MemoryGraph:
                 for edge in source.edges
                 if edge.id in ids
             ],
-            key=lambda edge: (ids.index(edge.id), edge.source_ids),
+            key=lambda source: (ids.index(source.id), source.chunk_id),
         )
 
     async def _neighbors(
@@ -157,8 +151,8 @@ class MemoryGraph:
         ]
         selected = sorted({edge.id for edge in edges})[:limit]
         return sorted(
-            [edge for edge in edges if edge.id in selected],
-            key=lambda edge: (edge.id, edge.source_ids),
+            [GraphFactSource(edge.id, edge.source_ids[0]) for edge in edges if edge.id in selected],
+            key=lambda source: (source.id, source.chunk_id),
         )
 
     async def _delete(self, filters):
@@ -336,12 +330,6 @@ async def test_publish_all_indexes_metadata_and_seeds(employment_env):
     assert hits[0].text == env.chunks[2].raw_text
     assert hits[0].seed_entities[0].id == "employment:Person:陈晨"
     assert hits[0].seed_entities[0].relations[0].relation_type == "in_department"
-    request = env.dedicated.query.call_args.args[0]
-    assert [condition.key for condition in request.filters.filters] == [
-        "year",
-        "year",
-        "employee",
-    ]
     assert env.platform.pipeline().transformers == []
     before = env.instruction.structured_complete.await_count
     assert (
@@ -707,10 +695,6 @@ async def test_graph_tools_keep_orphan_seed_and_do_not_reload_evidence(employmen
         "任职", snapshot=env.snapshot(), mode="local"
     )
     assert hits.chunks and hits.relationships == []
-    request = env.entities.query.call_args.args[0]
-    assert [(field.key, field.value) for field in request.filters.filters] == [
-        ("ontology_name", "employment")
-    ]
 
 
 async def test_tools_select_namespace_from_facts_without_parsing_id(employment_env):

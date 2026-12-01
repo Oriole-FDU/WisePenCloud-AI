@@ -87,6 +87,7 @@ def test_employment_manifest_declares_collection_and_requires_gateway(
     )
     assert {field.name for field in binding.metadata_index_fields} == {
         "resource_id",
+        "content_revision",
         "year",
         "employee",
     }

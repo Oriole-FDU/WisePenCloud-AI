@@ -1,7 +1,7 @@
 """可显式构造的运行配置；默认入口通过 load_settings 从 Nacos 加载。"""
 
 import asyncio
-import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -125,32 +125,14 @@ class AppSettings(BaseModel):
         return self
 
 
-def _run_async(coroutine):
-    """在新线程里跑协程，把结果与异常搬回同步调用方。"""
-    result = None
-    caught: Exception | None = None
-
-    def run() -> None:
-        nonlocal result, caught
-        try:
-            result = asyncio.run(coroutine)
-        except Exception as exc:  # noqa: BLE001
-            caught = exc
-
-    thread = threading.Thread(target=run)
-    thread.start()
-    thread.join()
-    if caught is not None:
-        raise caught
-    return result
-
-
 def load_settings() -> AppSettings:
     """默认运行配置来自 Nacos；显式构造 AppSettings 可用于 provider 覆盖。"""
     from .nacos import nacos_client_manager
 
     try:
-        raw_yaml = _run_async(nacos_client_manager.pull_config())
+        # 入口可能已处于 ASGI 事件循环，配置拉取在独立线程运行。
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            raw_yaml = executor.submit(asyncio.run, nacos_client_manager.pull_config()).result()
         values = yaml.safe_load(raw_yaml) if raw_yaml else {}
         return AppSettings(**(values or {}))
     except Exception as exc:

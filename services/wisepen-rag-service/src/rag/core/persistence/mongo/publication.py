@@ -2,25 +2,30 @@
 
 from pydantic import TypeAdapter
 from pymongo import ASCENDING, UpdateOne
+from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
-from rag.domain.entities import ResourcePublicationEntity
 from rag.domain.models import ContentRevision
-from rag.domain.models.publication import ContentConflictError, PublicationAction, PublicationStateChangedError, \
-    ResourcePublicationState, RevisionNotStagedError
+from rag.domain.models.publication import (
+    ContentConflictError,
+    PublicationAction,
+    PublicationStateChangedError,
+    ResourcePublicationState,
+    RevisionNotStagedError,
+)
 from rag.domain.storage.publication import PublicationStore
 
 _state_adapter = TypeAdapter(ResourcePublicationState)
+_states_adapter = TypeAdapter(list[ResourcePublicationState])
 _revision_adapter = TypeAdapter(ContentRevision | None)
-_resource_ids_adapter = TypeAdapter(list[str])
 _BATCH_SIZE = 500  # bulk_write 批大小
 
 
 class MongoPublicationStore(PublicationStore):
     """显式绑定 resource_publications；条件失败仅分类，不自动重跑写入。"""
 
-    def __init__(self) -> None:
-        self._collection = ResourcePublicationEntity.get_pymongo_collection()
+    def __init__(self, database: AsyncDatabase) -> None:
+        self._collection = database["resource_publications"]
 
     async def get_states(
         self, resource_ids: list[str]
@@ -30,16 +35,14 @@ class MongoPublicationStore(PublicationStore):
         if not unique_ids:
             return []
 
-        records = await ResourcePublicationEntity.find(
+        records = await self._collection.find(
             {"resource_id": {"$in": unique_ids}}
         ).to_list(length=None)
-        by_id = {record.resource_id: record for record in records}
+        by_id = {
+            state.resource_id: state for state in _states_adapter.validate_python(records)
+        }
         # $in 结果顺序不保证，按输入顺序还原
-        return [
-            _state_adapter.validate_python(by_id[resource_id].model_dump(exclude={"id"}))
-            for resource_id in unique_ids
-            if resource_id in by_id
-        ]
+        return [by_id[resource_id] for resource_id in unique_ids if resource_id in by_id]
 
     async def stage_revision(self, revision: ContentRevision) -> PublicationAction:
         """写入 staged 指针；版本冲突或已销毁时返回对应分类。"""
@@ -51,10 +54,10 @@ class MongoPublicationStore(PublicationStore):
         if current is None:
             # 首次 stage：靠唯一索引兜底并发插入
             try:
-                await ResourcePublicationEntity(
-                    resource_id=revision.resource_id,
-                    staged_revision=revision,
-                ).insert()
+                state = ResourcePublicationState(
+                    revision.resource_id, staged_revision=revision
+                )
+                await self._collection.insert_one(_state_adapter.dump_python(state))
                 return PublicationAction.STAGED
             except DuplicateKeyError:
                 pass
@@ -146,24 +149,16 @@ class MongoPublicationStore(PublicationStore):
         query = {"destroyed": True}
         if after_resource_id is not None:
             query["resource_id"] = {"$gt": after_resource_id}
-        records = await ResourcePublicationEntity.find(
+        records = await self._collection.find(
             query,
             sort=[("resource_id", ASCENDING)],
             limit=limit,
         ).to_list(length=limit)
-        return _resource_ids_adapter.validate_python(
-            [record.resource_id for record in records]
-        )
+        return [state.resource_id for state in _states_adapter.validate_python(records)]
 
     async def _get_state(self, resource_id: str) -> ResourcePublicationState | None:
-        record = await ResourcePublicationEntity.find_one(
-            {"resource_id": resource_id}
-        )
-        return (
-            None
-            if record is None
-            else _state_adapter.validate_python(record.model_dump(exclude={"id"}))
-        )
+        record = await self._collection.find_one({"resource_id": resource_id})
+        return None if record is None else _state_adapter.validate_python(record)
 
 
 def _stage_action(

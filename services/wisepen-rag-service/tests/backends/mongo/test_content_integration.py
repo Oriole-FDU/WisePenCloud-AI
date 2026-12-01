@@ -8,14 +8,12 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from beanie import init_beanie
 from pydantic import TypeAdapter
 from pymongo import AsyncMongoClient
 from pymongo.errors import DuplicateKeyError
 
-from rag.core.persistence.mongo.content import MongoContentStorage
+from rag.core.persistence.mongo import MongoContentStorage, ensure_indexes
 from rag.domain.models import Chunk
-from rag.domain.entities import ChunkEntity, DocumentEntity
 from rag.application.publication.ingestion import ChunkFactsIndexer
 from rag.application.publication.ingestion import GraphExtractor
 from rag.application.publication.ingestion import GraphExtraction
@@ -69,8 +67,8 @@ async def mongo_storage():
     documents = database["document_revisions"]
     chunks = database["doc_chunks"]
     try:
-        await init_beanie(database=documents.database, document_models=[DocumentEntity, ChunkEntity])
-        storage = MongoContentStorage()
+        await ensure_indexes(database)
+        storage = MongoContentStorage(database)
         yield storage, documents, chunks
     finally:
         try:

@@ -7,7 +7,6 @@ import os
 import re
 from contextlib import AsyncExitStack
 
-from beanie import init_beanie
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -19,7 +18,6 @@ from qdrant_client import AsyncQdrantClient
 from common.logger import error
 from common.utils.ai_clients import EmbeddingClient, InstructionClient
 from rag.domain.storage.publication import PublicationStore
-from rag.domain.entities import ChunkEntity, DocumentEntity, ResourcePublicationEntity
 from rag.core.persistence.mongo.content import MongoContentStorage
 from rag.core.persistence.mongo.publication import MongoPublicationStore
 from rag.core.persistence.neo4j import Neo4jGraphStorage
@@ -252,13 +250,8 @@ async def run(args: argparse.Namespace) -> RepairReport:
         stack.push_async_callback(mongo.close)
         database = mongo[args.mongo_database]
         # 维护入口只绑定现有集合；索引由服务启动时统一管理。
-        await init_beanie(
-            database=database,
-            document_models=[DocumentEntity, ChunkEntity, ResourcePublicationEntity],
-            skip_indexes=True,
-        )
-        content = MongoContentStorage()
-        publication = MongoPublicationStore()
+        content = MongoContentStorage(database)
+        publication = MongoPublicationStore(database)
         extractor = None
         if not args.projection_only:
             instruction_api = AsyncOpenAI(

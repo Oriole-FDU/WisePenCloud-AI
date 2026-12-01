@@ -106,7 +106,7 @@ Document。详情见[向量](usecases-vector.md)、[图](usecases-graph.md)及[�
 flowchart TD
     Boot[bootstrap 环境 / Nacos AppSettings] --> Own[登记共享客户端关闭动作]
     Own --> Ext[register_extensions / 保存产物]
-    Ext --> Init[Mongo 探活与 Beanie 索引初始化 / 所有 VectorCollection / 可选 Neo4j schema]
+    Ext --> Init[Mongo 探活和索引初始化 / 所有 VectorCollection / 可选 Neo4j schema]
     Init --> Mount[挂载扩展 API / 构造必要模型组件]
     Mount --> Pipeline[默认双链由 Selector 惰性选择]
     Pipeline --> GC[启动 GC 首轮立即运行]
@@ -127,9 +127,9 @@ flowchart TD
 ACL 和 publication consumer wrapper 直接使用 `KafkaConsumerClient`；Container 构造带连接、topic、group 和重试策略的 Kafka adapter，
 handler 在 `run(handler=..., started=...)` 时传入。消息重试、DLQ 确认与 offset 提交语义由 Kafka adapter 保持。
 
-`main.lifespan` 通过 `init_beanie` 注册四个 RAG Mongo 实体并初始化实体 Settings 声明的索引。Container 默认无参构造仓储，
-由已注册的 Beanie 实体绑定集合；一般读取使用 `find`/`find_one`，删除使用 Beanie query `delete`，新建 publication 状态使用实体 `insert`。
-需要原子条件或批量语义的写入仍通过实体 `get_pymongo_collection()`：内容批量 ReplaceOne、ACL revision 条件 upsert 和 publication CAS。
+`main.lifespan` 为四个 RAG Mongo 集合创建索引。Container 将数据库注入仓储，
+仓储直接通过 PyMongo 读写，并在读取边界转换领域模型。内容使用批量 ReplaceOne，
+ACL 使用 revision 条件 upsert，publication 以条件更新推进发布状态。
 
 永久销毁先撤销发布可见性，GC 后续清理所有已配置向量、拓扑、ACL 和内容，永久标记保留。离线 repair 是独立维护入口，不属于
 lifespan，也不会改变发布状态。配置与操作见[运行说明](deployment.md)、[GC](usecases-gc.md)和[运维手册](operations.md)。

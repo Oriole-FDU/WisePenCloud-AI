@@ -2,23 +2,15 @@
 
 from dataclasses import asdict, replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-from beanie import init_beanie
 from bson import BSON, ObjectId
 from pymongo.errors import DuplicateKeyError
-from pymongo.asynchronous.database import AsyncDatabase
 
 from common.utils.markdown import MarkdownChunker
 from rag.core.persistence.mongo.content import MongoContentStorage
 from rag.core.persistence.mongo.publication import MongoPublicationStore
-from rag.domain.entities import (
-    ChunkEntity,
-    DocumentEntity,
-    ResourceAclEntity,
-    ResourcePublicationEntity,
-)
 from rag.domain.models import (
     Chunk,
     Document,
@@ -333,37 +325,19 @@ def acl_collection():
 
 
 @pytest.fixture
-async def beanie_entities(collections, acl_collection, publication_collection):
+def mongo_database(collections, acl_collection, publication_collection):
     documents, chunks = collections
-    collections_by_name = {
+    return {
         "document_revisions": documents,
         "doc_chunks": chunks,
         "resource_acls": acl_collection,
         "resource_publications": publication_collection,
     }
-    database = MagicMock(spec=AsyncDatabase)
-    database.client = SimpleNamespace(append_metadata=None)
-    database.command = AsyncMock(return_value={"version": "8.0.0"})
-    database.list_collection_names = AsyncMock(return_value=[])
-    database.__getitem__.side_effect = collections_by_name.__getitem__
-
-    # 单元测试只绑定 collection；索引创建由隔离 Mongo 集成测试覆盖。
-    await init_beanie(
-        database=database,
-        document_models=[
-            DocumentEntity,
-            ChunkEntity,
-            ResourceAclEntity,
-            ResourcePublicationEntity,
-        ],
-        skip_indexes=True,
-    )
-    return database
 
 
 @pytest.fixture
-def publication_store(beanie_entities):
-    return MongoPublicationStore()
+def publication_store(mongo_database):
+    return MongoPublicationStore(mongo_database)
 
 
 @pytest.fixture
@@ -424,5 +398,5 @@ def collections():
 
 
 @pytest.fixture
-def storage(beanie_entities):
-    return MongoContentStorage()
+def storage(mongo_database):
+    return MongoContentStorage(mongo_database)

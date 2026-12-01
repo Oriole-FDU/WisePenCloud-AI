@@ -1,7 +1,6 @@
 """已保存图事实的拓扑与来源向量索引，只读输入，不管理 publication。"""
 
 from dataclasses import replace
-from hashlib import sha256
 
 from common.utils.ai_clients.embedding import EmbeddingClient
 from rag.core.filters import FilterOperator, MetadataFilter, MetadataFilters
@@ -122,9 +121,6 @@ class GraphIndexer(Indexer):
                                     "content_revision": chunk.content_revision,
                                     "ontology_name": self._ontology.domain,
                                     "fact_id": item.id,
-                                    "text_sha256": sha256(
-                                        text.encode("utf-8")
-                                    ).hexdigest(),  # 用于校验文本一致性
                                     "fact_sha256": graph_fact_sha256(item, nodes),
                                     "graph_version": chunk.metadata.get(
                                         "graph_version"

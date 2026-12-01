@@ -1,23 +1,20 @@
 """Neo4j 单库来源替换与拓扑读写，不负责 ACL、版本选择或模型生成。"""
 
-import json
 import re
-from dataclasses import asdict
 
 from neo4j import AsyncDriver, AsyncTransaction
-from pydantic import TypeAdapter
 
 from rag.core.filters import MetadataFilters
-from rag.domain.models import GraphEdge, GraphNode
-from rag.domain.storage.graph import GraphDirection, GraphSourceProjection, GraphStorage
+from rag.domain.storage.graph import (
+    GraphDirection,
+    GraphFactSource,
+    GraphSourceProjection,
+    GraphStorage,
+)
 from .filters import compile_filters
 
-_node_adapter = TypeAdapter(GraphNode)
-_edge_adapter = TypeAdapter(GraphEdge)
-
-
 class Neo4jGraphStorage(GraphStorage):
-    """共享图元只存身份，来源关联各自存事实；不同实例可绑定不同物理图。
+    """按来源保存拓扑和筛选字段，事实内容由 Mongo 持有。
 
     每批来源替换使用一个显式事务，不自动重试。Schema 必须由调用方显式创建。
     无权/旧版本来源过滤属于 application；读回数据仍然只是待授权候选。
@@ -60,10 +57,14 @@ class Neo4jGraphStorage(GraphStorage):
         if not projections:
             return
         rows = []
-        # 全部先序列化；不可表示的事实在任何写入前报错，不用 str 掩盖类型问题。
+        # 入库前核对来源归属，避免把他处的事实登记为当前 Chunk 的贡献。
         for projection in projections:
             if any(not key or "." in key for key in projection.metadata):
                 raise ValueError("Neo4j source metadata requires flat keys")
+            if any(node.source_id != projection.chunk_id for node in projection.nodes) or any(
+                edge.source_ids != [projection.chunk_id] for edge in projection.edges
+            ):
+                raise ValueError("Neo4j fact source identity does not match its chunk")
             rows.append(
                 {
                     "chunk_id": projection.chunk_id,
@@ -71,24 +72,13 @@ class Neo4jGraphStorage(GraphStorage):
                         f"meta_{key}": value
                         for key, value in projection.metadata.items()
                     },
-                    "nodes": [
-                        {
-                            "node_id": node.id,
-                            "payload": json.dumps(
-                                asdict(node), ensure_ascii=False, allow_nan=False
-                            ),
-                        }
-                        for node in projection.nodes
-                    ],
+                    "nodes": [node.id for node in projection.nodes],
                     "edges": [
                         {
                             "edge_id": edge.id,
                             "source_id": edge.source_id,
                             "target_id": edge.target_id,
                             "relation_type": edge.relation_type,
-                            "payload": json.dumps(
-                                asdict(edge), ensure_ascii=False, allow_nan=False
-                            ),
                         }
                         for edge in projection.edges
                     ],
@@ -130,10 +120,9 @@ class Neo4jGraphStorage(GraphStorage):
                             f"""// graph:upsert_nodes
                             UNWIND $rows AS row
                             MATCH (s:{self._source} {{chunk_id: row.chunk_id}})
-                            UNWIND row.nodes AS item
-                            MERGE (n:{self._entity} {{node_id: item.node_id}})
-                            MERGE (s)-[fact:RAG_NODE_FACT]->(n)
-                            SET fact.payload = item.payload
+                            UNWIND row.nodes AS node_id
+                            MERGE (n:{self._entity} {{node_id: node_id}})
+                            MERGE (s)-[:RAG_NODE_FACT]->(n)
                             RETURN count(*) AS written
                             """,
                             rows=active,
@@ -158,8 +147,7 @@ class Neo4jGraphStorage(GraphStorage):
                             SET r.relation_type = item.relation_type
                             MERGE (r)-[:RAG_FROM]->(source)
                             MERGE (r)-[:RAG_TO]->(target)
-                            MERGE (s)-[fact:RAG_EDGE_FACT]->(r)
-                            SET fact.payload = item.payload
+                            MERGE (s)-[:RAG_EDGE_FACT]->(r)
                             RETURN count(*) AS written
                             """,
                             rows=active,
@@ -238,69 +226,49 @@ class Neo4jGraphStorage(GraphStorage):
         )
         await result.consume()
 
-    async def _read(self, query: str, parameters: dict[str, object]) -> list[dict]:
+    async def _read(
+        self, query: str, parameters: dict[str, object]
+    ) -> list[GraphFactSource]:
         async with self._driver.session(database=self._database) as session:
             result = await session.run(query, **parameters)
             records = await result.data()
             await result.consume()
-        return records
+        return [GraphFactSource(record["id"], record["chunk_id"]) for record in records]
 
     async def get_nodes(
         self, node_ids: list[str], *, filters: MetadataFilters | None = None
-    ) -> list[GraphNode]:
-        if not node_ids:
-            return []
-        # 未给 filters 时用 true 占位，避免拼接分支
-        expression, parameters = (
-            compile_filters(filters) if filters is not None else ("true", {})
-        )
-        records = await self._read(
-            f"""// graph:get_nodes
-            MATCH (s:{self._source})-[fact:RAG_NODE_FACT]->(n:{self._entity})
-            WHERE n.node_id IN $ids AND {expression}
-            RETURN n.node_id AS id, s.chunk_id AS chunk_id, fact.payload AS payload
-            """,
-            {**parameters, "ids": list(dict.fromkeys(node_ids))},
-        )
-        # 保持请求顺序，再按 chunk_id 稳定排序
-        positions = {
-            node_id: index for index, node_id in enumerate(dict.fromkeys(node_ids))
-        }
-        records.sort(key=lambda record: (positions[record["id"]], record["chunk_id"]))
-        nodes = []
-        for record in records:
-            node = _node_adapter.validate_json(
-                record["payload"], strict=True, extra="forbid"
-            )
-            # payload 中的身份必须与拓扑一致
-            if node.id != record["id"] or node.source_id != record["chunk_id"]:
-                raise RuntimeError(
-                    "Neo4j node fact identity does not match its topology"
-                )
-            nodes.append(node)
-        return nodes
+    ) -> list[GraphFactSource]:
+        return await self._read_facts(node_ids, filters, nodes=True)
 
     async def get_relations(
         self, edge_ids: list[str], *, filters: MetadataFilters | None = None
-    ) -> list[GraphEdge]:
-        if not edge_ids:
+    ) -> list[GraphFactSource]:
+        return await self._read_facts(edge_ids, filters, nodes=False)
+
+    async def _read_facts(
+        self, ids: list[str], filters: MetadataFilters | None, *, nodes: bool
+    ) -> list[GraphFactSource]:
+        if not ids:
             return []
+        operation, fact_type, label, id_key = (
+            ("get_nodes", "RAG_NODE_FACT", self._entity, "node_id")
+            if nodes else ("get_relations", "RAG_EDGE_FACT", self._relation, "edge_id")
+        )
         expression, parameters = (
             compile_filters(filters) if filters is not None else ("true", {})
         )
+        positions = {fact_id: index for index, fact_id in enumerate(dict.fromkeys(ids))}
         records = await self._read(
-            f"""// graph:get_relations
-            MATCH (s:{self._source})-[fact:RAG_EDGE_FACT]->(r:{self._relation})
-            WHERE r.edge_id IN $ids AND {expression}
-            RETURN r.edge_id AS id, s.chunk_id AS chunk_id, fact.payload AS payload
+            f"""// graph:{operation}
+            MATCH (s:{self._source})-[:{fact_type}]->(target:{label})
+            WHERE target.{id_key} IN $ids AND {expression}
+            RETURN target.{id_key} AS id, s.chunk_id AS chunk_id
             """,
-            {**parameters, "ids": list(dict.fromkeys(edge_ids))},
+            {**parameters, "ids": list(positions)},
         )
-        positions = {
-            edge_id: index for index, edge_id in enumerate(dict.fromkeys(edge_ids))
-        }
-        records.sort(key=lambda record: (positions[record["id"]], record["chunk_id"]))
-        return self._decode_edges(records)
+        # 逻辑 ID 按请求顺序，同一事实的贡献按来源顺序。
+        records.sort(key=lambda record: (positions[record.id], record.chunk_id))
+        return records
 
     async def get_neighbors(
         self,
@@ -310,7 +278,7 @@ class Neo4jGraphStorage(GraphStorage):
         relation_types: list[str] | None = None,
         filters: MetadataFilters | None = None,
         limit: int | None = 100,
-    ) -> list[GraphEdge]:
+    ) -> list[GraphFactSource]:
         direction = GraphDirection(direction)
         if limit is not None and (type(limit) is not int or limit <= 0):
             raise ValueError("neighbor limit must be a positive integer")
@@ -330,7 +298,7 @@ class Neo4jGraphStorage(GraphStorage):
 
         # 完整连接发现不截断；检索和 traversal 仍使用原有数字预算。
         limit_clause = "" if limit is None else "LIMIT $limit"
-        records = await self._read(
+        return await self._read(
             f"""// graph:get_neighbors
             MATCH (r:{self._relation})-[:RAG_FROM]->(source:{self._entity}),
                 (r)-[:RAG_TO]->(target:{self._entity}),
@@ -338,9 +306,9 @@ class Neo4jGraphStorage(GraphStorage):
             WHERE {endpoint} AND ($relation_types IS NULL OR r.relation_type IN $relation_types)
             AND {expression}
             WITH DISTINCT r ORDER BY r.edge_id {limit_clause}
-            MATCH (s:{self._source})-[fact:RAG_EDGE_FACT]->(r)
+            MATCH (s:{self._source})-[:RAG_EDGE_FACT]->(r)
             WHERE {expression}
-            RETURN r.edge_id AS id, s.chunk_id AS chunk_id, fact.payload AS payload
+            RETURN r.edge_id AS id, s.chunk_id AS chunk_id
             ORDER BY id, chunk_id
             """,
             {
@@ -350,19 +318,3 @@ class Neo4jGraphStorage(GraphStorage):
                 "limit": limit,
             },
         )
-        return self._decode_edges(records)
-
-    @staticmethod
-    def _decode_edges(records: list[dict]) -> list[GraphEdge]:
-        edges = []
-        for record in records:
-            edge = _edge_adapter.validate_json(
-                record["payload"], strict=True, extra="forbid"
-            )
-            # payload 中的身份必须与拓扑一致
-            if edge.id != record["id"] or edge.source_ids != [record["chunk_id"]]:
-                raise RuntimeError(
-                    "Neo4j relationship fact identity does not match its topology"
-                )
-            edges.append(edge)
-        return edges

@@ -21,17 +21,25 @@ class GraphSourceProjection:
     edges: list[GraphEdge] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class GraphFactSource:
+    """拓扑定位结果，应用按 Chunk 和事实 ID 回查当前证据。"""
+
+    id: str
+    chunk_id: str
+
+
 class GraphReader(Protocol):
     async def get_nodes(
         self, node_ids: list[str], *, filters: MetadataFilters | None = None
-    ) -> list[GraphNode]:
-        """按请求 ID、来源 Chunk ID 排序返回来源事实，空 IDs 无 I/O。"""
+    ) -> list[GraphFactSource]:
+        """按请求 ID、来源 Chunk ID 排序返回定位结果，空 IDs 无 I/O。"""
         ...
 
     async def get_relations(
         self, edge_ids: list[str], *, filters: MetadataFilters | None = None
-    ) -> list[GraphEdge]:
-        """同一逻辑关系的各来源分别返回，描述不汇总。"""
+    ) -> list[GraphFactSource]:
+        """同一逻辑关系的各来源分别返回。"""
         ...
 
     async def get_neighbors(
@@ -42,7 +50,7 @@ class GraphReader(Protocol):
         relation_types: list[str] | None = None,
         filters: MetadataFilters | None = None,
         limit: int | None = 100,
-    ) -> list[GraphEdge]:
+    ) -> list[GraphFactSource]:
         """limit 限制逻辑关系数；None 完整定位连接，匹配来源始终完整返回。"""
         ...
 

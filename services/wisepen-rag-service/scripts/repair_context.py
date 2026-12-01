@@ -6,7 +6,6 @@ import json
 import os
 from contextlib import AsyncExitStack
 
-from beanie import init_beanie
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -17,7 +16,6 @@ from qdrant_client import AsyncQdrantClient
 from common.logger import error
 from common.utils.ai_clients import EmbeddingClient, InstructionClient
 from rag.domain.storage.publication import PublicationStore
-from rag.domain.entities import ChunkEntity, DocumentEntity, ResourcePublicationEntity
 from rag.core.persistence.mongo.content import MongoContentStorage
 from rag.core.persistence.mongo.publication import MongoPublicationStore
 from rag.core.persistence.qdrant.vector import QdrantVectorStorage
@@ -243,13 +241,8 @@ async def run(args: argparse.Namespace) -> RepairReport:
         stack.push_async_callback(embedding_api.close)
         database = mongo[args.mongo_database]
         # 维护入口只绑定现有集合；索引由服务启动时统一管理。
-        await init_beanie(
-            database=database,
-            document_models=[DocumentEntity, ChunkEntity, ResourcePublicationEntity],
-            skip_indexes=True,
-        )
-        content = MongoContentStorage()
-        publication = MongoPublicationStore()
+        content = MongoContentStorage(database)
+        publication = MongoPublicationStore(database)
         vectors = QdrantVectorStorage(
             client=qdrant,
             collection=args.vector_collection,

@@ -36,6 +36,17 @@ if TYPE_CHECKING:
     from rag.core.config.app_settings import AppSettings
 
 
+_CHUNK_INDEX_FIELDS = [
+    IndexableField(name, IndexKind.KEYWORD)
+    for name in ("resource_id", "content_revision")
+]
+_GRAPH_INDEX_FIELDS = [
+    *_CHUNK_INDEX_FIELDS,
+    IndexableField("chunk_id", IndexKind.KEYWORD),
+    IndexableField("ontology_name", IndexKind.KEYWORD),
+]
+
+
 def _instruction_client(
     settings: "AppSettings", openai_provider: Callable[[], AsyncOpenAI]
 ) -> InstructionClient:
@@ -91,7 +102,7 @@ class Container(containers.DeclarativeContainer):
     settings = providers.Dependency()
 
     # ------------------------------------------------------------------
-    # MongoDB：四个自有集合由实体声明，外部资源库保持独立。
+    # MongoDB：RAG 仓储显式绑定自有数据库，ACL 源数据使用独立库。
     # ------------------------------------------------------------------
     mongo_client = providers.Singleton(AsyncMongoClient, settings.provided.MONGODB_URL)
     database = providers.Callable(
@@ -103,9 +114,9 @@ class Container(containers.DeclarativeContainer):
     resource_items_collection = providers.Callable(
         getitem, resource_database, "wisepen_resource_items"
     )
-    acl_repository = providers.Singleton(MongoResourceAclRepository)
-    content_storage = providers.Singleton(MongoContentStorage)
-    publication_store = providers.Singleton(MongoPublicationStore)
+    acl_repository = providers.Singleton(MongoResourceAclRepository, database)
+    content_storage = providers.Singleton(MongoContentStorage, database)
+    publication_store = providers.Singleton(MongoPublicationStore, database)
 
     # ------------------------------------------------------------------
     # Qdrant：客户端与三套向量集合
@@ -143,36 +154,17 @@ class Container(containers.DeclarativeContainer):
             providers.Singleton(
                 VectorCollection,
                 storage=vector_storage,
-                metadata_index_fields=[
-                    IndexableField("resource_id", IndexKind.KEYWORD),
-                    IndexableField("content_revision", IndexKind.KEYWORD),
-                ],
+                metadata_index_fields=_CHUNK_INDEX_FIELDS.copy(),
             ),
             providers.Singleton(
                 VectorCollection,
                 storage=entity_vector_storage,
-                metadata_index_fields=[
-                    IndexableField(name, IndexKind.KEYWORD)
-                    for name in (
-                        "resource_id",
-                        "content_revision",
-                        "chunk_id",
-                        "ontology_name",
-                    )
-                ],
+                metadata_index_fields=_GRAPH_INDEX_FIELDS.copy(),
             ),
             providers.Singleton(
                 VectorCollection,
                 storage=relationship_vector_storage,
-                metadata_index_fields=[
-                    IndexableField(name, IndexKind.KEYWORD)
-                    for name in (
-                        "resource_id",
-                        "content_revision",
-                        "chunk_id",
-                        "ontology_name",
-                    )
-                ],
+                metadata_index_fields=_GRAPH_INDEX_FIELDS.copy(),
             ),
         ),
     )

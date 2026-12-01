@@ -40,8 +40,7 @@ async def search_and_follow(retrieval, traversal, snapshot):
 | global         | 关系来源向量种子；保留关系可见来源及两端实体的可见来源，不追加端点的其他关系 |
 | hybrid（默认） | 两路并发、默认 RoundRobin，合并去重后的共享图上下文和来源 Chunk              |
 
-始终直接 embedding 原始 query 一次，不生成关键词。hybrid 不追加普通全库 Chunk 召回，也不是 mix。核心
-GraphNode/GraphEdge、身份与索引文本均不变，无 weight 字段。
+三种模式直接对原始 query 生成一次 embedding。hybrid 融合实体来源与关系来源两路召回。
 
 | 参数                              | 默认/约束                                                        |
 |-----------------------------------|------------------------------------------------------------------|
@@ -95,9 +94,7 @@ resource_id/content_revision。未传 filters 可读取多个本体，不加载�
 BOTH，关系预算为正数，谓词同检索约束。
 
 至少一个可见的当前 Mongo 来源确认种子后才读一跳；隐藏或过期来源不能为种子背书。所有确认的实体种子共用一次 get_neighbors
-调用，relation_limit 限制这次读取的逻辑关系总量，选中关系的匹配来源完整返回；不是逐种子独立预算。没有 depth
-参数，不自动递归。GraphRelationOption 是写入时的类别允许提示；即使提示允许
-in_department，当前可见关系仍可能为空。无关系的合法实体保留，下一跳由调用方重新选择。
+调用，relation_limit 限制这次读取的逻辑关系总量，选中关系的匹配来源完整返回。无关系的合法实体保留，下一跳由调用方重新选择。
 
 ## 5. 结果、来源核验与导航
 
@@ -132,8 +129,7 @@ traversal 内部仍读取 Chunk 来授权和确认当前事实；读取不意味
 ，不继承正文业务筛选或当前图上下文数量预算；只返回类型与方向，不将全图关系正文附到 Chunk。该读取不改变
 entities/relationships 的模式边界。
 
-可见连接以图投影能定位且当前 Mongo 来源能确认的事实为准；不扫描全库补齐未投影事实，不承诺跨库原子快照。核心
-GraphNode.relations 与 metadata 中的写入事实保持不变。
+Neo4j 保存来源筛选字段和拓扑，读取返回事实 ID 与 Chunk ID。应用使用当前 Mongo 来源核对事实与授权，再生成可见连接提示。
 
 ## 6. 失败与维护
 
@@ -141,8 +137,7 @@ GraphNode.relations 与 metadata 中的写入事实保持不变。
 Common 原顺序降级，其他存储/模型错误传播。连接提示读取失败也传播，不能伪装为 []；最终 Chunk 自身图 metadata
 损坏仍按普通用例记录警告并省略种子。
 
-旧向量缺 fact_sha256 会被丢弃；旧 Neo4j 来源缺 ontology_name 不匹配本体筛选。用[图 repair](operations.md) projection-only
-重建投影。此次仅应用契约与读取流程变化，无核心模型或存量数据迁移。
+向量来源用 fact_sha256 和 graph_version 核对事实。[图 repair](operations.md) 的 projection-only 模式使用当前 Mongo 图事实重建投影。若本地曾写入含类别关系提示的旧图事实，需重新生成这些事实后再构建投影。
 
 验证入口：[图检索](../tests/application/graph/test_graph_retrieval.py)、[来源预选](../tests/application/graph/test_source_selection.py)、[真实连接](../tests/application/graph/test_chunk_seeds.py)
 和 [traversal](../tests/application/graph/test_traversal.py)。

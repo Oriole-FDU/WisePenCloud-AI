@@ -1,7 +1,5 @@
 """将通用 metadata 条件翻译成 Qdrant payload 条件，不丢弃不支持的输入。"""
 
-from math import isfinite
-
 from qdrant_client import models
 
 from rag.core.filters import (
@@ -36,36 +34,17 @@ def compile_filters(filters: MetadataFilters) -> models.Filter:
 def _field_condition(item: MetadataFilter) -> models.FieldCondition:
     if not item.key:
         raise ValueError("metadata filter key must not be empty")
+    item.validate_value()
     key, value = f"metadata.{item.key}", item.value
     if item.operator is FilterOperator.EQ:
-        if type(value) in (str, int, bool):
-            return models.FieldCondition(key=key, match=models.MatchValue(value=value))
-        if type(value) is float and isfinite(value):
+        if type(value) is float:
             # MatchValue 不接受浮点数，数值等于用闭区间表达。
             return models.FieldCondition(
                 key=key, range=models.Range(gte=value, lte=value)
             )
-        raise ValueError("EQ requires a string, boolean or finite number")
+        return models.FieldCondition(key=key, match=models.MatchValue(value=value))
     if item.operator is FilterOperator.IN:
-        if (
-            isinstance(value, list)
-            and value
-            and (
-            all(type(entry) is str for entry in value)
-            or all(type(entry) is int for entry in value)
-        )
-        ):
-            return models.FieldCondition(key=key, match=models.MatchAny(any=value))
-        raise ValueError("IN requires a nonempty homogeneous string or integer list")
-    if item.operator in (
-            FilterOperator.GT,
-            FilterOperator.GTE,
-            FilterOperator.LT,
-            FilterOperator.LTE,
-    ):
-        if type(value) not in (int, float) or not isfinite(value):
-            raise ValueError("range comparisons require a finite number")
-        return models.FieldCondition(
-            key=key, range=models.Range(**{item.operator.value: value})
-        )
-    raise ValueError(f"unsupported filter operator: {item.operator}")
+        return models.FieldCondition(key=key, match=models.MatchAny(any=value))
+    return models.FieldCondition(
+        key=key, range=models.Range(**{item.operator.value: value})
+    )

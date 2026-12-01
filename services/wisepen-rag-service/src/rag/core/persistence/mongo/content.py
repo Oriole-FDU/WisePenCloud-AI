@@ -2,13 +2,15 @@
 
 from pydantic import TypeAdapter
 from pymongo import ASCENDING, ReplaceOne
+from pymongo.asynchronous.database import AsyncDatabase
 
-from rag.domain.entities import ChunkEntity, DocumentEntity
 from rag.domain.models import Chunk, Document
 from rag.domain.storage.content import ContentStorage
 
 _document_adapter = TypeAdapter(Document)
 _chunk_adapter = TypeAdapter(Chunk)
+_documents_adapter = TypeAdapter(list[Document])
+_chunks_adapter = TypeAdapter(list[Chunk])
 
 _BATCH_SIZE = 500  # bulk_write 批大小，过大易超服务端命令体积上限
 
@@ -19,9 +21,9 @@ class MongoContentStorage(ContentStorage):
     章节树和原文范围由 Common 构建，RAG 仅重写身份；读取不重复验证内部算法。
     """
 
-    def __init__(self) -> None:
-        self._documents = DocumentEntity.get_pymongo_collection()
-        self._chunks = ChunkEntity.get_pymongo_collection()
+    def __init__(self, database: AsyncDatabase) -> None:
+        self._documents = database["document_revisions"]
+        self._chunks = database["doc_chunks"]
 
     async def upsert_documents(self, documents: list[Document]) -> None:
         """按 (resource_id, content_revision) 替换写入文档，分批提交。"""
@@ -45,26 +47,20 @@ class MongoContentStorage(ContentStorage):
         if not unique_revisions:
             return []
 
-        records = await DocumentEntity.find(
-            {
+        records = await self._documents.find(
+            filter={
                 "$or": [
                     {"resource_id": resource_id, "content_revision": content_revision}
                     for resource_id, content_revision in unique_revisions
                 ]
             }
         ).to_list(length=None)
-        records_by_revision = {
-            (record.resource_id, record.content_revision): record
-            for record in records
+        by_revision = {
+            (document.resource_id, document.content_revision): document
+            for document in _documents_adapter.validate_python(records)
         }
         # $or 结果顺序不保证，按输入顺序还原
-        return [
-            _document_adapter.validate_python(
-                records_by_revision[revision].model_dump(exclude={"id"})
-            )
-            for revision in unique_revisions
-            if revision in records_by_revision
-        ]
+        return [by_revision[key] for key in unique_revisions if key in by_revision]
 
     async def upsert_chunks(self, chunks: list[Chunk]) -> None:
         """按 chunk_id 替换写入 chunk，分批提交。"""
@@ -86,24 +82,21 @@ class MongoContentStorage(ContentStorage):
         unique_ids = list(dict.fromkeys(section_ids))
         if not unique_ids:
             return []
-        records = await DocumentEntity.find(
-            {"structure.sections.section_id": {"$in": unique_ids}}
+        records = await self._documents.find(
+            filter={"structure.sections.section_id": {"$in": unique_ids}}
         ).to_list(length=None)
 
-        documents_by_section = {}
-        for record in records:
-            for section in record.structure.sections:
-                documents_by_section[section.section_id] = record
-
+        by_section = {
+            section.section_id: document
+            for document in _documents_adapter.validate_python(records)
+            for section in document.structure.sections
+        }
         # 同一文档可能匹配多个章节；按请求还原顺序且只返回一次。
-        documents: dict[tuple[str, str], Document] = {}
-        for section_id in unique_ids:
-            if (entity := documents_by_section.get(section_id)) is not None:
-                documents.setdefault(
-                    (entity.resource_id, entity.content_revision),
-                    _document_adapter.validate_python(entity.model_dump(exclude={"id"})),
-                )
-
+        documents = {
+            (document.resource_id, document.content_revision): document
+            for section_id in unique_ids
+            if (document := by_section.get(section_id)) is not None
+        }
         return list(documents.values())
 
     async def get_chunks(self, chunk_ids: list[str]) -> list[Chunk]:
@@ -112,18 +105,14 @@ class MongoContentStorage(ContentStorage):
         if not unique_ids:
             return []
 
-        records = await ChunkEntity.find({"chunk_id": {"$in": unique_ids}}).to_list(
-            length=None
-        )
-        records_by_id = {record.chunk_id: record for record in records}
+        records = await self._chunks.find(
+            filter={"chunk_id": {"$in": unique_ids}}
+        ).to_list(length=None)
+        by_id = {
+            chunk.chunk_id: chunk for chunk in _chunks_adapter.validate_python(records)
+        }
         # $in 结果顺序不保证，按输入顺序还原
-        return [
-            _chunk_adapter.validate_python(
-                records_by_id[chunk_id].model_dump(exclude={"id"})
-            )
-            for chunk_id in unique_ids
-            if chunk_id in records_by_id
-        ]
+        return [by_id[chunk_id] for chunk_id in unique_ids if chunk_id in by_id]
 
     async def get_revision_chunks(
         self,
@@ -132,14 +121,11 @@ class MongoContentStorage(ContentStorage):
         content_revision: str,
     ) -> list[Chunk]:
         """读取指定 revision 下的全部 chunk，按 chunk_index 升序返回。"""
-        records = await ChunkEntity.find(
-            {"resource_id": resource_id, "content_revision": content_revision},
+        records = await self._chunks.find(
+            filter={"resource_id": resource_id, "content_revision": content_revision},
             sort=[("chunk_index", ASCENDING)],
         ).to_list(length=None)
-        return [
-            _chunk_adapter.validate_python(record.model_dump(exclude={"id"}))
-            for record in records
-        ]
+        return _chunks_adapter.validate_python(records)
 
     async def delete_revisions(self, revisions: list[tuple[str, str]]) -> None:
         """按 (resource_id, content_revision) 物理删除文档与 chunk。
@@ -156,8 +142,8 @@ class MongoContentStorage(ContentStorage):
                 for resource_id, content_revision in unique_revisions
             ]
         }
-        await DocumentEntity.find(query).delete()
-        await ChunkEntity.find(query).delete()
+        await self._documents.delete_many(query)
+        await self._chunks.delete_many(query)
 
     async def delete_resources(self, resource_ids: list[str]) -> None:
         """按 resource_id 物理删除其下全部文档与 chunk。"""
@@ -166,5 +152,5 @@ class MongoContentStorage(ContentStorage):
             return
 
         query = {"resource_id": {"$in": unique_ids}}
-        await DocumentEntity.find(query).delete()
-        await ChunkEntity.find(query).delete()
+        await self._documents.delete_many(query)
+        await self._chunks.delete_many(query)

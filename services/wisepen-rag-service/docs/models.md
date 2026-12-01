@@ -57,9 +57,9 @@ Chunk.raw_text 是分块正文事实。`content_token_count` 只统计正文，�
 
 | 模型                  | 字段                                                                             | 语义                                                                                      |
 |-----------------------|----------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
-| `GraphNode`           | name、source_id、ontology_name、category、description、relations                 | 单个 Chunk 的实体事实；source_id 是来源 **Chunk ID**；可选字段默认 None，relations 默认空 |
+| `GraphNode`           | name、source_id、ontology_name、category、description                            | 单个 Chunk 的实体事实，source_id 是来源 **Chunk ID**                                      |
 | `GraphEdge`           | source_id、target_id、relation_type、description、keywords、source_ids、metadata | 有向关系；source_id/target_id 是 **GraphNode.id**；source_ids 才是来源 Chunk 列表         |
-| `GraphRelationOption` | relation_type、direction                                                         | 类别允许的关系提示，不承诺存在可见关系                                                    |
+| `GraphRelationOption` | relation_type、direction                                                         | 已授权来源确认的关系类型和方向                                                          |
 | `EntitySpec`          | category、description                                                            | 本体实体类别说明                                                                          |
 | `RelationSpec`        | relation_type、description、allowed_sources、allowed_targets                     | 有向谓词和端点类别；某侧列表为空表示不限制该侧                                            |
 | `Ontology`            | domain、description、entity_specs、relation_specs                                | 写入侧绑定的本体；domain 映射 ontology_name；说明默认空字符串，两种 specs 默认空字典      |
@@ -115,7 +115,7 @@ EQ/IN，详见[图筛选合同](usecases-graph.md)。不要根据枚举存在 GT
 | `GraphVectorKind`       | entity/relationship；区分两种图向量                                                      |
 
 定义见 [domain/storage/vector.py](../src/rag/domain/storage/vector.py) 和 [domain/storage/graph.py](../src/rag/domain/storage/graph.py)。图向量记录
-ID 由 kind/来源 Chunk/逻辑 fact ID 共同生成，不能与 GraphNode.id 混用；fact_sha256 核验当前事实输入，text_sha256 记录索引文本摘要。
+向量 ID 由 kind、来源 Chunk 和逻辑 fact ID 共同生成。`fact_sha256` 用于核验当前事实输入。
 
 ## 5. 领域状态与应用对象
 
@@ -128,13 +128,10 @@ ContentIdentityError 与 ContentIncompleteError 仍属于 [publication 用例](.
 DocumentReadyEvent、AclRecalculateEvent、ResourceSnapshot，以及查询、阅读和图响应 DTO 仍由各自 application 功能目录拥有。
 它们不应因领域状态迁移而移动。
 
-Mongo 持久化实体位于 `domain/entities`，分别为 `DocumentEntity`、`ChunkEntity`、`ResourceAclEntity` 和
-`ResourcePublicationEntity`。它们承载现有 Mongo 文档形状；Beanie `Settings` 声明四个集合名和索引，`main.lifespan` 通过
-`init_beanie` 注册实体并初始化索引。实体不替代纯领域 dataclass 或存储端口：一般读取和删除、创建新 publication 状态使用 Beanie 实体操作；
-内容批量 ReplaceOne、ACL revision 条件 upsert 和 publication CAS 仍使用 `get_pymongo_collection()` 保留原子与批量语义。
+Mongo 仓储直接读写 BSON 记录并转换领域模型。`main.lifespan` 初始化文档、分块、资源 ACL 和资源发布状态四个集合的索引。
 
 ChunkHit、GraphRetrievalResult/GraphTraversalResult、DocumentOutline/SectionOutline/SectionText 和 GcReport
 是各用例结果，不是数据库镜像模型。图结果的 GraphEntity 和 GraphRelationship 都只包含 id 和 sources，每个逻辑对象只出现一次。实体来源为
 chunk_id/description，关系来源额外保留各自的
-keywords/metadata；不拼接描述、不生成摘要、不合并不同来源的关键词。核心模型及持久化不变，应用实体不再暴露名称、本体、类别或本体允许提示，应用关系不再重复返回端点与谓词。内部运算使用核心模型的结构化字段，不解析返回
+keywords/metadata。应用实体暴露 id 和来源，应用关系同样按来源返回。内部运算使用核心模型的结构化字段，不解析返回
 ID。应用响应中的 score 表示最终排序阶段，不能一概解释成相似度或重排分数。
