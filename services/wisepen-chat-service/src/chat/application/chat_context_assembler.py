@@ -38,6 +38,11 @@ _CURRENT_NOTE_CITATION_PROMPT = (
     "`read_current_note_for_edit`, and omit the link if no exact block ID is available."
 )
 
+_VISION_CAPABILITY_PROMPTS = {
+    True: "Vision capability: enabled. You can directly inspect image inputs included in the conversation.",
+    False: "Vision capability: disabled. You cannot directly inspect image inputs. Do not claim that you can see or analyze images.",
+}
+
 
 class ChatContextAssembler:
     """负责短期上下文的全生命周期管理：Redis 热缓存读取与降级回填、上下文裁剪、Prompt 组装"""
@@ -290,6 +295,12 @@ class ChatContextAssembler:
             support_vision=support_vision,
             lenient_load=False,
         )]
+
+        # 模型视觉能力
+        system_prompt = (
+            f"{system_prompt.rstrip()}\n\n"
+            f"# Model Vision Capability\n{_VISION_CAPABILITY_PROMPTS[support_vision]}"
+        )
 
         # 当前笔记的引用协议是应用级规则，对默认和自定义 Agent 统一生效。
         if find_opened_note_resource(frontend_states) is not None:

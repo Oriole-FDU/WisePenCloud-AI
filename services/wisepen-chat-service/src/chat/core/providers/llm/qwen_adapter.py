@@ -199,18 +199,22 @@ class QwenAdapter(LLMProvider):
             multimodal=model_request.model.support_vision,
         )
 
+        client = dashscope.Client(
+            **without_none({
+                # DashScope SDK 通过 api_key 覆盖默认 endpoint，未配置时保留 SDK 默认地址
+                "api_key": model_request.api_key,
+                "base_url": model_request.base_url, # 鉴权密钥
+            })
+        )
+
         # 设置请求参数
-        request_kwargs:dict[str, Any] = {
-            # DashScope SDK 通过 base_address 覆盖默认 endpoint；未配置时保留 SDK 默认地址。
-            "base_address": model_request.base_url,
-            "api_key": model_request.api_key, # 鉴权密钥
+        request_kwargs: dict[str, Any] = {
             "model": model_request.model_name, # 模型名
             "messages": qwen_messages, # 消息
-            "result_format": "message",
             "stream": True,
             "incremental_output": True,
             "tools": tools, # Qwen function calling 使用 OpenAI-compatible tools schema，无需转换
-            **model_request.runtime_options
+            **model_request.runtime_options,
         }
 
         assistant_text = ""
@@ -219,14 +223,13 @@ class QwenAdapter(LLMProvider):
         tool_call_payloads = []
         usage_payload = {}
         try:
-            # 上游已用 support_vision 拦截不支持视觉的图片请求，这里沿用同一能力边界选接口。
-            call = (
-                dashscope.MultiModalConversation.call
+            # 视觉模型即使当前消息只有文本，也必须显式使用多模态 endpoint
+            resource = (
+                client.multimodal.chat
                 if model_request.model.support_vision
-                else dashscope.Generation.call
+                else client.chat.completions
             )
-            responses = call(**without_none(request_kwargs))
-            # 流式调用
+            responses = resource.create(**without_none(request_kwargs))
             for response in responses:
                 status_code = read_provider_value(response, "status_code")
                 if status_code and int(status_code) >= 400:
@@ -240,17 +243,16 @@ class QwenAdapter(LLMProvider):
                         ),
                     )
 
-                output = read_provider_value(response, "output", {}) or {}
-
-                # DashScope 流式 usage 通常在最后一个 chunk 更新，保留最新 usage 载荷。
+                # DashScope 2.x 流式 usage 通常在最后一个 chunk 更新
                 usage = read_provider_value(response, "usage", {}) or {}
                 if usage:
                     usage_payload = usage
 
                 # Qwen response 里通常有 candidates，当前只取第一个
-                choices = read_provider_value(output, "choices", []) or []
-                if not choices: continue
-                message = read_provider_value(choices[0], "message", {}) or {}
+                choices = read_provider_value(response, "choices", []) or []
+                if not choices:
+                    continue
+                message = read_provider_value(choices[0], "delta", {}) or {}
                 # 思考增量
                 reasoning = read_provider_value(message, "reasoning_content")
                 if reasoning:
@@ -270,7 +272,7 @@ class QwenAdapter(LLMProvider):
                 # 当 message.tool_calls 出现时,function.arguments 已经是一个可解析的完整 JSON 字符串
                 # https://help.aliyun.com/zh/model-studio/qwen-api-via-dashscope
                 for call in read_provider_value(message, "tool_calls", []) or []:
-                    payload = call if isinstance(call, dict) else {}
+                    payload = call if isinstance(call, dict) else call.model_dump(exclude_none=True)
 
                     # 保存完整 tool_call 原生块
                     function = payload.get("function", {})
@@ -284,6 +286,8 @@ class QwenAdapter(LLMProvider):
             raise
         except Exception as e:
             raise ServiceException(ChatErrorCode.LLM_GENERATION_FAILED, custom_msg=f"Qwen Provider Error: {e}")
+        finally:
+            client.close()
 
         # 计费
         if usage_payload: # 传递 LLMStreamEvent USAGE

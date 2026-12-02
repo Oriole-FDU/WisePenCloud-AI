@@ -782,19 +782,27 @@ wheels = [
 
 [[package]]
 name = "dashscope"
-version = "1.25.23"
+version = "2.1.3"
 source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }
 dependencies = [
     { name = "aiohttp" },
     { name = "certifi" },
     { name = "cryptography" },
+    { name = "httpx" },
+    { name = "httpx-sse" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
+    { name = "tenacity" },
+    { name = "tiktoken" },
     { name = "typer" },
+    { name = "typing-extensions" },
     { name = "websocket-client" },
 ]
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/d5/16/c44c0c1683143ecfe94095cbf3ca255468f3394ad2e43d59a6ae99edc1db/dashscope-2.1.3.tar.gz", hash = "sha256:2b6fc1b5e55cc11bc14a10549d3fc1a4e4260393f78df685d18bdbe84f607884" }
 wheels = [
-    { url = "https://mirrors.aliyun.com/pypi/packages/9e/47/556e3a5d9e9e0f2d7c45f8598c7b9a9569ec7e5340e8e2a21288b58e4cfc/dashscope-1.25.23-py3-none-any.whl", hash = "sha256:7cb2cc48fd82536202e3100e93730e92c952435bb8cbe16d45de9700e1546bcc" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/97/c9/5417494c932e010b215a19dfe4feb91158a50a4b17eebd7f7c61472f229f/dashscope-2.1.3-py3-none-any.whl", hash = "sha256:5c1348a6f73d7aa0caf2cbdf6ccd150aab5acd74b67bf8e87daad25b7c7f09d4" },
 ]
 
 [[package]]
@@ -3825,11 +3833,11 @@ wheels = [
 
 [[package]]
 name = "typing-extensions"
-version = "4.15.0"
+version = "4.16.0"
 source = { registry = "https://mirrors.aliyun.com/pypi/simple/" }
-sdist = { url = "https://mirrors.aliyun.com/pypi/packages/72/94/1a15dd82efb362ac84269196e94cf00f187f7ed21c242792a923cdb1c61f/typing_extensions-4.15.0.tar.gz", hash = "sha256:0cea48d173cc12fa28ecabc3b837ea3cf6f38c6d1136f85cbaaf598984861466" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/f6/cc/6253133b5bb138fc3306cebfbda2c520f545d36b5be2c7255cc528bb45d6/typing_extensions-4.16.0.tar.gz", hash = "sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5" }
 wheels = [
-    { url = "https://mirrors.aliyun.com/pypi/packages/18/67/36e9267722cc04a6b9f15c7f3441c2363321a3ea07da7ae0c0707beb2a9c/typing_extensions-4.15.0-py3-none-any.whl", hash = "sha256:f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl", hash = "sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8" },
 ]
 
 [[package]]
@@ -4218,7 +4226,7 @@ requires-dist = [
     { name = "anthropic" },
     { name = "beanie" },
     { name = "blingfire", specifier = ">=0.1.8" },
-    { name = "dashscope" },
+    { name = "dashscope", specifier = ">=2.0.1,<3" },
     { name = "dependency-injector" },
     { name = "fastapi" },
     { name = "google-genai" },
@@ -4279,7 +4287,7 @@ requires-dist = [
     { name = "aiokafka" },
     { name = "blingfire", specifier = ">=0.1.8" },
     { name = "bm25s", specifier = ">=0.3.9" },
-    { name = "dashscope", specifier = ">=1.25,<2" },
+    { name = "dashscope", specifier = ">=2.0.1,<3" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "instructor", specifier = ">=1,<2" },
