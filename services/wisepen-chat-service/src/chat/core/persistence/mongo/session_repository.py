@@ -48,11 +48,18 @@ class MongoSessionRepository(SessionRepository):
         ).skip((page - 1) * size).limit(size).to_list()
         return items, total
 
-    async def update_session_summary(self, session_id: str, current_summary: str, summary_updated_at: datetime) -> None:
+    async def update_context_state(
+        self,
+        session_id: str,
+        current_summary: str | None,
+        summary_updated_at: datetime | None,
+        context_window_start_at: datetime | None,
+    ) -> None:
         session = await ChatSession.get(PydanticObjectId(session_id))
         if session:
             session.current_summary = current_summary
             session.summary_updated_at = summary_updated_at
+            session.context_window_start_at = context_window_start_at
             await session.save()
 
     async def update_context_tokens(self, session_id: str, context_tokens: int) -> None:

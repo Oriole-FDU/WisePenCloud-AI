@@ -65,7 +65,10 @@ class CompactSessionTool:
         memory_policy = agent.spec.memory_policy
         if not (memory_policy.enable_chat_memory and memory_policy.enable_chat_memory_summary):
             return "This session's agent does not enable chat memory summary; nothing to compact."
-        history = await self._context_assembler.get_chat_history_record_messages(session_id)
+        history = await self._context_assembler.get_chat_history_record_messages(
+            session_id,
+            context_window_start_at=session.context_window_start_at or session.summary_updated_at,
+        )
         await self._context_compactor.compact(
             session_id=session_id,
             history=history,

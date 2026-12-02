@@ -22,12 +22,13 @@ class RedisHotContext(RedisRepository, HotContextRepository):
             for msg in messages
         ]
 
-    async def append_messages(self, session_id: str, messages: List[ChatMessage], max_length: int = 50) -> None:
+    async def append_messages(self, session_id: str, messages: List[ChatMessage]) -> None:
+        """追加未压缩消息，只有上下文压缩器可以通过 load_messages 裁剪前缀"""
+        if not messages: return
         key = self._get_key(session_id)
         serialized = self._serialize(messages)
         async with self._redis.pipeline(transaction=True) as pipe:
             await pipe.rpush(key, *serialized)
-            await pipe.ltrim(key, -max_length, -1)
             await pipe.expire(key, self.ttl)
             await pipe.execute()
 

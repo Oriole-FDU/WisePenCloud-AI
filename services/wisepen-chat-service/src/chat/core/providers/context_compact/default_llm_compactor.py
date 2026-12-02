@@ -8,9 +8,11 @@ from chat.domain.interfaces.llm import TextCompletionProvider
 from chat.domain.repositories import HotContextRepository, SessionRepository
 from common.logger import error
 
+from .history_partition import flatten_segments, partition_history, split_segments
+
 
 class DefaultLlmCompactor(ContextCompactor):
-    """用轻量 LLM 生成摘要的上下文压缩实现"""
+    """按 token 水位管理短期窗口，并可用轻量 LLM 合并被压缩的历史"""
 
     def __init__(
         self,
@@ -35,16 +37,18 @@ class DefaultLlmCompactor(ContextCompactor):
         low_watermark_ratio: Optional[float] = None,
         summary_prompt: Optional[str] = None,
     ) -> tuple[List[ChatMessage], Optional[str]]:
+        segments = partition_history(history)
+        normalized_history = flatten_segments(segments)
 
         high_ratio = high_watermark_ratio or settings.context.compression.high_watermark_ratio
         if context_tokens < int(context_window_tokens * high_ratio): # 无需压缩，直接返回
-            return history, existing_summary
+            return normalized_history, existing_summary
 
         low_ratio = low_watermark_ratio or settings.context.compression.low_watermark_ratio
-        keep, candidates = self._split(history, int(context_window_tokens * low_ratio))
+        keep, candidates = split_segments(segments, int(context_window_tokens * low_ratio))
 
         return await self._compress(
-            session_id=session_id, history=history, keep=keep, candidates=candidates,
+            session_id=session_id, history=normalized_history, keep=keep, candidates=candidates,
             existing_summary=existing_summary, summary_prompt=summary_prompt,
         )
 
@@ -56,9 +60,11 @@ class DefaultLlmCompactor(ContextCompactor):
         existing_summary: Optional[str],
         summary_prompt: Optional[str] = None,
     ) -> tuple[List[ChatMessage], Optional[str]]:
-        # 强制压缩：全部历史并入摘要，热上下文清空
+        # 强制压缩：全部合法历史并入摘要，热上下文清空
+        segments = partition_history(history)
+        normalized_history = flatten_segments(segments)
         return await self._compress(
-            session_id=session_id, history=history, keep=[], candidates=list(history),
+            session_id=session_id, history=normalized_history, keep=[], candidates=normalized_history,
             existing_summary=existing_summary, summary_prompt=summary_prompt,
         )
 
@@ -75,19 +81,21 @@ class DefaultLlmCompactor(ContextCompactor):
         if not candidates: # 无可压缩的内容，直接返回
             return history, existing_summary
 
+        context_window_start_at = keep[0].created_at if keep else datetime.now(timezone.utc)
         new_summary = await self._summarize(session_id, existing_summary, candidates, summary_prompt)
         if not new_summary: # 总结失败，下一轮再压缩，直接返回
             return history, existing_summary
 
         try:
-            await self.session_repo.update_session_summary(
+            await self.session_repo.update_context_state(
                 session_id=session_id,
                 current_summary=new_summary,
                 summary_updated_at=datetime.now(timezone.utc),
+                context_window_start_at=context_window_start_at,
             )
         except Exception as e:
-            error("chat summary persist failed.", session_id=session_id, exc=e)
-            return history, existing_summary # 更新 summary 失败，下一轮再压缩，直接返回
+            error("chat context window persist failed.", session_id=session_id, exc=e)
+            return history, existing_summary # 游标更新失败时不得裁剪热上下文
 
         try:
             await self.hot_context_repo.load_messages(session_id, keep)
@@ -95,22 +103,6 @@ class DefaultLlmCompactor(ContextCompactor):
             error("redis hot context reload failed.", session_id=session_id, exc=e)
 
         return keep, new_summary
-
-    @staticmethod
-    def _split(history: List[ChatMessage], low_budget: int) -> tuple[List[ChatMessage], List[ChatMessage]]:
-        """从后往前按 token 累加
-        低水位内保留为 keep，更早的进入压缩候选
-        """
-        keep: List[ChatMessage] = []
-        candidates: List[ChatMessage] = []
-        accumulated = 0
-        for msg in reversed(history):
-            accumulated += msg.content_token_count or 0
-            if accumulated <= low_budget:
-                keep.insert(0, msg)
-            else:
-                candidates.insert(0, msg)
-        return keep, candidates
 
     async def _summarize(
         self,

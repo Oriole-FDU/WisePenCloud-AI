@@ -96,7 +96,8 @@ class ChatTurnCoordinator:
             tool_policy_builder: ChatTurnToolPolicyBuilder,
             context_assembler: ChatContextAssembler,
             frontend_tool_response_broker: FrontendToolResponseBroker,
-            context_compactor: ContextCompactor,
+            summary_context_compactor: ContextCompactor,
+            sliding_window_compactor: ContextCompactor,
             agent_resolver: AgentResolver | None = None,
             redis_client: redis.Redis | None = None,
     ):
@@ -119,7 +120,8 @@ class ChatTurnCoordinator:
             provider_repo=provider_repo,
             kafka_producer=kafka_producer
         )
-        self._context_compactor = context_compactor
+        self._summary_context_compactor = summary_context_compactor
+        self._sliding_window_compactor = sliding_window_compactor
         self._tool_policy_builder = tool_policy_builder
         self._agent_resolver = agent_resolver or DefaultAgentResolver()
         self._redis = redis_client or redis.from_url(settings.persistence.redis.url, decode_responses=True)
@@ -301,9 +303,12 @@ class ChatTurnCoordinator:
         )
 
         # 加载会话历史 (若启用)
-        # 从 Redis 读取最近对话, 如果 Redis 缓存失效，会自动从 MongoDB 回填最近的 N 条历史，确保对话连贯性
+        # Redis 缓存失效时，按持久化上下文游标从 MongoDB 完整回填未压缩历史。
         if memory_policy.enable_chat_memory:
-            chat_history_record_messages = await self._context_assembler.get_chat_history_record_messages(session_id)
+            chat_history_record_messages = await self._context_assembler.get_chat_history_record_messages(
+                session_id,
+                context_window_start_at=session.context_window_start_at or session.summary_updated_at,
+            )
         else:
             chat_history_record_messages = []
 
@@ -321,12 +326,15 @@ class ChatTurnCoordinator:
         # Token窗口尺寸
         context_limit = chat_turn_context.model_info.context_window_tokens or settings.context.token_limit
 
-        # 加载会话的历史摘要 (若启用，前提是必须启用会话历史)
-        if memory_policy.enable_chat_memory and memory_policy.enable_chat_memory_summary:
-            existing_summary = await self._context_assembler.get_session_summary(session_id)
-
-            # 接近高水位时把最老历史并入摘要，Redis 只保留低水位内的近期明细；未达水位原样返回
-            chat_history_record_messages, chat_turn_context.session_summary = await self._context_compactor.auto_compact(
+        # 根据 Agent 记忆策略选择确定的上下文压缩 Provider。
+        if memory_policy.enable_chat_memory:
+            if memory_policy.enable_chat_memory_summary:
+                context_compactor = self._summary_context_compactor
+                existing_summary = session.current_summary
+            else:
+                context_compactor = self._sliding_window_compactor
+                existing_summary = None
+            chat_history_record_messages, chat_turn_context.session_summary = await context_compactor.auto_compact(
                 session_id=session_id,
                 history=chat_history_record_messages,
                 existing_summary=existing_summary,

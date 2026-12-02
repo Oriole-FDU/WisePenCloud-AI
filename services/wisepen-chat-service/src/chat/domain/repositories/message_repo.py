@@ -20,6 +20,15 @@ class MessageRepository(ABC):
         pass
 
     @abstractmethod
+    async def list_session_messages_from_at(
+        self,
+        session_id: str,
+        from_at: datetime | None,
+    ) -> List[ChatMessage]:
+        """按时间正序返回上下文游标之后的全部未压缩消息"""
+        pass
+
+    @abstractmethod
     async def list_session_message_turns_page(
         self,
         session_id: str,

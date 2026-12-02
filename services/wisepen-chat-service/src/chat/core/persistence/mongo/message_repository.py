@@ -24,6 +24,16 @@ class MongoMessageRepository(MessageRepository):
         messages = await ChatMessage.find(*conditions).sort("-created_at").limit(limit).to_list()
         return list(reversed(messages))
 
+    async def list_session_messages_from_at(
+        self,
+        session_id: str,
+        from_at: datetime | None,
+    ) -> List[ChatMessage]:
+        conditions = [ChatMessage.session_id == session_id]
+        if from_at is not None:
+            conditions.append(ChatMessage.created_at >= from_at)
+        return await ChatMessage.find(*conditions).sort("+created_at").to_list()
+
     async def list_session_message_turns_page(
         self,
         session_id: str,

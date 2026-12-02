@@ -272,8 +272,8 @@ async def chat_rewrite(
     await message_repo.delete_messages_after_target_user_message(req.session_id, req.message_id)
     # 清空 Redis 热上下文，下一轮 get_chat_history_record_messages 会按截断后的 Mongo 自动回填
     await hot_context_repo.load_messages(req.session_id, [])
-    # 摘要可能总结了已删除的消息，第一期直接置空（接受代价）
-    await session_repo.update_session_summary(req.session_id, None, None)
+    # 摘要可能总结了已删除的消息，直接置空（接受代价）
+    await session_repo.update_context_state(req.session_id, current_summary=None, summary_updated_at=None, context_window_start_at=None)
     await session_repo.update_context_tokens(req.session_id, 0)
 
     turn_id = await turn_stream_manager.start_turn(
@@ -359,7 +359,10 @@ async def chat_compact(
     if not (memory_policy.enable_chat_memory and memory_policy.enable_chat_memory_summary):
         return R.success()
 
-    history = await context_assembler.get_chat_history_record_messages(req.session_id)
+    history = await context_assembler.get_chat_history_record_messages(
+        req.session_id,
+        context_window_start_at=session.context_window_start_at or session.summary_updated_at
+    )
     await context_compactor.compact(
         session_id=req.session_id,
         history=history,

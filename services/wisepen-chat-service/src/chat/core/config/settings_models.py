@@ -107,7 +107,6 @@ class ContextSettings(ConfigModel):
     compression: ContextCompressionSettings = Field(
         default_factory=ContextCompressionSettings
     )
-    fallback_history_limit: int = Field(default=20, ge=1)
     long_term_memory: LongTermMemorySettings = Field(
         default_factory=LongTermMemorySettings
     )

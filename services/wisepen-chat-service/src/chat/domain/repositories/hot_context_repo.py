@@ -7,13 +7,15 @@ class HotContextRepository(ABC):
     """热数据：短期上下文仓储接口 (Redis)"""
 
     @abstractmethod
-    async def append_messages(self, session_id: str, messages: List[ChatMessage], max_length: int = 50) -> None: pass
+    async def append_messages(self, session_id: str, messages: List[ChatMessage]) -> None:
+        """追加尚未被上下文窗口压缩的消息"""
+        pass
 
     @abstractmethod
     async def get_recent_context(self, session_id: str) -> List[ChatMessage]: pass
 
     @abstractmethod
     async def load_messages(self, session_id: str, messages: List[ChatMessage]) -> None:
-        """用给定消息重建 Redis 热缓存；传入空列表表示清空"""
+        """用给定消息重建 Redis 热缓存，传入空列表表示清空"""
         pass
 

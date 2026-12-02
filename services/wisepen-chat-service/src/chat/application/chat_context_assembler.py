@@ -1,5 +1,6 @@
 ﻿import json
 import base64
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from common.core.exceptions import ServiceException
@@ -11,14 +12,13 @@ from chat.domain.entities import (
     VisionImage,
     MessageAttachmentRef,
     Role,
-    ChatSession,
     TemporaryAttachmentRef,
     ResourceAttachmentRef,
 )
 from chat.domain.error_codes import ChatErrorCode
 from chat.domain.entities.skill import SkillMeta
 from chat.core.providers import OssFileLoader
-from chat.domain.repositories import MessageRepository, HotContextRepository, SessionRepository
+from chat.domain.repositories import MessageRepository, HotContextRepository
 from chat.application.frontend_state_resolver import find_opened_note_resource
 
 
@@ -50,52 +50,42 @@ class ChatContextAssembler:
     def __init__(
         self,
         message_repo: MessageRepository,
-        session_repo: SessionRepository,
         hot_context_repo: HotContextRepository,
         oss_file_loader: OssFileLoader,
     ):
         self.message_repo = message_repo
-        self.session_repo = session_repo
         self.hot_context_repo = hot_context_repo
         self.oss_file_loader = oss_file_loader
 
-    async def get_chat_history_record_messages(self, session_id: str) -> List[ChatMessage]:
-        """
-        从 Redis 拉取短期上下文
-        若返回空列表（缓存过期或异常），则从 MongoDB 回填最近 N 条记录，重建热缓存
-        若会话有历史摘要，只拉取摘要时间戳之后的未压缩明细，避免已压缩历史重复注入
-        """
+    async def get_chat_history_record_messages(
+        self,
+        session_id: str,
+        context_window_start_at: datetime | None = None,
+    ) -> List[ChatMessage]:
+        """读取上下文游标之后的全部未压缩消息"""
         try:
             recent_messages = await self.hot_context_repo.get_recent_context(session_id)
         except Exception as e:
             warn("get chat history record messages from read redis hot-context failed.", session_id=session_id, exc=e)
             recent_messages = []
 
-        if not recent_messages:
-            try:
-                session: Optional[ChatSession] = await self.session_repo.get_session(session_id)
+        if recent_messages:
+            if context_window_start_at is None: return recent_messages
+            return [
+                message for message in recent_messages if message.created_at >= context_window_start_at
+            ]
 
-                history = await self.message_repo.list_session_messages(
-                    session_id=session_id,
-                    after=session.summary_updated_at,
-                    limit=settings.context.fallback_history_limit,
-                )
-
-                if history:
-                    await self.hot_context_repo.load_messages(session_id, history)
-                    return history
-            except Exception as e:
-                error("chat history record messages repopulate failed.", session_id=session_id, exc=e)
-
-        return recent_messages
-
-    async def get_session_summary(self, session_id: str) -> Optional[str]:
-        """从 MongoDB 读取当前会话的摘要（如有）"""
         try:
-            session: Optional[ChatSession] = await self.session_repo.get_session(session_id)
-            return session.current_summary if session else None
-        except Exception:
-            return None
+            history = await self.message_repo.list_session_messages_from_at(
+                session_id=session_id,
+                from_at=context_window_start_at,
+            )
+            if history:
+                await self.hot_context_repo.load_messages(session_id, history)
+            return history
+        except Exception as e:
+            error("chat history record messages repopulate failed.", session_id=session_id, exc=e)
+            return []
 
     def build_message_attachment_refs(
         self,

@@ -23,7 +23,14 @@ class SessionRepository(ABC):
     async def list_sessions_for_user(self, user_id: str, page: int, size: int) -> Tuple[List[ChatSession], int]: pass
 
     @abstractmethod
-    async def update_session_summary(self, session_id: str, current_summary: str, summary_updated_at: datetime) -> None: pass
+    async def update_context_state(
+        self,
+        session_id: str,
+        current_summary: str | None,
+        summary_updated_at: datetime | None,
+        context_window_start_at: datetime | None,
+    ) -> None:
+        pass
 
     @abstractmethod
     async def update_context_tokens(self, session_id: str, context_tokens: int) -> None: pass

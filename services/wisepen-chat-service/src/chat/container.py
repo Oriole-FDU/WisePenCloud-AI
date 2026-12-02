@@ -15,6 +15,7 @@ from chat.core.providers import (
     OpenAIAdapter,
     QwenAdapter,
     DefaultLlmCompactor,
+    SlidingWindowCompactor,
     Mem0Adapter,
     OssFileLoader,
     IflytekSpeechProvider,
@@ -247,7 +248,6 @@ class Container(containers.DeclarativeContainer):
     context_assembler = providers.Singleton(
         ChatContextAssembler,
         message_repo=message_repo,
-        session_repo=session_repo,
         hot_context_repo=hot_context_repo,
         oss_file_loader=oss_file_loader,
     )
@@ -281,6 +281,11 @@ class Container(containers.DeclarativeContainer):
     context_compactor = providers.Singleton(
         DefaultLlmCompactor,
         text_llm=litellm_adapter,
+        session_repo=session_repo,
+        hot_context_repo=hot_context_repo,
+    )
+    sliding_window_compactor = providers.Singleton(
+        SlidingWindowCompactor,
         session_repo=session_repo,
         hot_context_repo=hot_context_repo,
     )
@@ -460,7 +465,8 @@ class Container(containers.DeclarativeContainer):
         agent_resolver=agent_resolver,
         context_assembler=context_assembler,
         frontend_tool_response_broker=frontend_tool_response_broker,
-        context_compactor=context_compactor,
+        summary_context_compactor=context_compactor,
+        sliding_window_compactor=sliding_window_compactor,
     )
 
 

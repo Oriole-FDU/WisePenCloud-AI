@@ -48,6 +48,8 @@ class ChatSession(Document):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     current_summary: Optional[str] = None
     summary_updated_at: Optional[datetime] = None
+    # 短期上下文从该时间起回填，更早的消息已被摘要或移出滑动窗口
+    context_window_start_at: Optional[datetime] = None
     agent_id: Optional[str] = None
     agent_version: Optional[int] = None
     last_selected_skill_ids: List[str] = Field(default_factory=list)

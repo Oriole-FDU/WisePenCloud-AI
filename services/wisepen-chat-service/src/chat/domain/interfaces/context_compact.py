@@ -5,9 +5,7 @@ from chat.domain.entities import ChatMessage
 
 
 class ContextCompactor(ABC):
-    """上下文压缩
-    把最老的历史明细并入摘要，热上下文只保留低水位内的近期明细
-    """
+    """按 token 水位压缩短期上下文，可选地把旧历史并入摘要"""
 
     @abstractmethod
     async def auto_compact(
@@ -22,7 +20,7 @@ class ContextCompactor(ABC):
         low_watermark_ratio: Optional[float] = None,
         summary_prompt: Optional[str] = None,
     ) -> tuple[List[ChatMessage], Optional[str]]:
-        """达到高水位压缩，返回 (keep, new_summary)，未达水位原样返回 (history, existing_summary)"""
+        """达到高水位后摘要或滑动窗口，返回 (keep, new_summary)"""
         pass
 
     @abstractmethod
@@ -34,5 +32,5 @@ class ContextCompactor(ABC):
         existing_summary: Optional[str],
         summary_prompt: Optional[str] = None,
     ) -> tuple[List[ChatMessage], Optional[str]]:
-        """无视水位立即压缩：全部历史并入摘要，热上下文清空，返回 ([], new_summary)"""
+        """无视水位立即执行当前 Provider 的压缩策略"""
         pass
