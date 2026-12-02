@@ -201,9 +201,9 @@ class QwenAdapter(LLMProvider):
 
         client = dashscope.Client(
             **without_none({
-                # DashScope SDK 通过 api_key 覆盖默认 endpoint，未配置时保留 SDK 默认地址
-                "api_key": model_request.api_key,
-                "base_url": model_request.base_url, # 鉴权密钥
+                "api_key": model_request.api_key, # 鉴权密钥
+                # 通过 base_url 覆盖默认 endpoint，未配置时保留 SDK 默认地址
+                "base_url": model_request.base_url,
             })
         )
 
@@ -221,6 +221,7 @@ class QwenAdapter(LLMProvider):
         reasoning_text = ""
         tool_calls: list[ToolCallMessage] = []
         tool_call_payloads = []
+        tool_acc: dict[int, dict[str, str]] = {}
         usage_payload = {}
         try:
             # 视觉模型即使当前消息只有文本，也必须显式使用多模态 endpoint
@@ -248,7 +249,7 @@ class QwenAdapter(LLMProvider):
                 if usage:
                     usage_payload = usage
 
-                # Qwen response 里通常有 candidates，当前只取第一个
+                # Qwen response 里通常有 choices，当前只取第一个
                 choices = read_provider_value(response, "choices", []) or []
                 if not choices:
                     continue
@@ -269,25 +270,42 @@ class QwenAdapter(LLMProvider):
                     assistant_text += content
                     yield LLMStreamEvent(type=LLMEventType.TEXT_DELTA, delta=content) # 传递 LLMStreamEvent TEXT_DELTA
 
-                # 当 message.tool_calls 出现时,function.arguments 已经是一个可解析的完整 JSON 字符串
+                # message.tool_calls 是流式增量；按 index 累积后才能得到完整的 function.arguments
                 # https://help.aliyun.com/zh/model-studio/qwen-api-via-dashscope
                 for call in read_provider_value(message, "tool_calls", []) or []:
                     payload = call if isinstance(call, dict) else call.model_dump(exclude_none=True)
 
-                    # 保存完整 tool_call 原生块
+                    # 按 index 累积 tool_call 增量片段
                     function = payload.get("function", {})
-                    tool_call_payloads.append(payload)
-                    tool_calls.append(ToolCallMessage(
-                        call_id=payload.get("id") or f"call_{uuid.uuid4().hex}",
-                        name=function.get("name", ""),
-                        arguments=json_object(function.get("arguments", "{}")),
-                    ))
+                    index = int(payload.get("index") or 0)
+                    acc = tool_acc.setdefault(index, {"id": "", "name": "", "arguments": ""})
+                    if payload.get("id"):
+                        acc["id"] = payload["id"]
+                    if function.get("name"):
+                        acc["name"] += function["name"]
+                    if function.get("arguments"):
+                        acc["arguments"] += function["arguments"]
         except ServiceException:
             raise
         except Exception as e:
             raise ServiceException(ChatErrorCode.LLM_GENERATION_FAILED, custom_msg=f"Qwen Provider Error: {e}")
         finally:
             client.close()
+
+        for index in sorted(tool_acc):
+            acc = tool_acc[index]
+            call_id = acc["id"] or f"call_{uuid.uuid4().hex}"
+            # 保存完整 tool_call 原生块
+            tool_call_payloads.append({
+                "id": call_id,
+                "type": "function",
+                "function": {"name": acc["name"], "arguments": acc["arguments"]},
+            })
+            tool_calls.append(ToolCallMessage(
+                call_id=call_id,
+                name=acc["name"],
+                arguments=json_object(acc["arguments"]),
+            ))
 
         # 计费
         if usage_payload: # 传递 LLMStreamEvent USAGE
