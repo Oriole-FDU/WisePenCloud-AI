@@ -26,10 +26,9 @@ def register_create_note_tool(mcp: FastMCP, note_client: NoteClient) -> None:
     @mcp.tool(
         name="create_note",
         description=(
-            "Create an empty Wisepen Note owned by the current user. This tool creates only the Note resource; it does "
-            "not commit generated text as document content. To add AI suggestions, call read_current_note_for_edit with "
-            "the returned resource_id, then call apply_current_note_edits with appendRootBlock operations and the "
-            "returned yjs-v1 version. All generated blocks remain subject to user acceptance or rejection."
+            "Create an empty WisePen Note owned by the current user. This creates only the Note resource and does not "
+            "write generated document content. To initialize it, pass the returned resource_id and Markdown directly "
+            "to write_note. All generated blocks remain subject to user acceptance or rejection."
         ),
     )
     async def create_note(

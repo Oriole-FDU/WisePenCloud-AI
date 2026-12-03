@@ -25,18 +25,19 @@ def register_read_note_resource_text_tool(
             timeout_seconds=20.0,
             persist_output=True,
         ),
-        ui_spec=ToolUISpecMeta(display_name="快速读取笔记文本", description="读取当前用户可见（无需已经打开）笔记的纯文本内容，用于快速了解，不能用于编辑。"),
+        ui_spec=ToolUISpecMeta(
+            display_name="快速读取笔记文本",
+            description="读取当前用户可见笔记的持久化纯文本，不提供实时块结构。",
+        ),
         output_cache_spec=OutputCacheSpecMeta(strategy=OutputCacheStrategy.LONG_TEXT, cache_paths=("text",)),
         failure_reason="Note Resource Text Read Failed",
     ))
     @mcp.tool(
         name="read_note_resource_text",
         description=(
-            "Read the latest stored plain text for one current-user-visible Wisepen Note resource. This is only for "
-            "fast loading, understanding, search follow-up, or summarization. It does not return XML, version, or "
-            "public block ids, so it cannot support block-level citations and must not be used to edit a note. "
-            "For block structure, citations, or editing of any visible Note, use read_current_note_for_edit. To edit, "
-            "read the structured snapshot first and then call apply_current_note_edits."
+            "Read the latest stored plain text for a visible WisePen Note when current block structure is unnecessary. "
+            "Use read_note for the latest collaborative block view and grep_note to locate text in that state. This "
+            "tool does not return a revision or stable block ids and must not be used as the source for an edit."
         ),
     )
     async def read_note_resource_text(

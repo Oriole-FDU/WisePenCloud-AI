@@ -1,11 +1,24 @@
 ---
 name: note-editor
-description: Use when the user asks to create, read, rewrite, polish, organize, summarize, insert, or delete content in a WisePen note, including notes that are not currently open. Provides the exact workflow and schemas for create_note, read_current_note_for_edit, and apply_current_note_edits.
+description: Use when the user asks to create, read, search, rewrite, polish, organize, summarize, insert, or delete content in a WisePen note. Provides the preferred semantic workflow and the exact low-level XML/Patch fallback schemas.
 ---
 
 # WisePen Note Editor
 
-Use this skill whenever the task requires creating, understanding, or modifying a WisePen note. Work like a careful note editor: identify the intended note, inspect its latest structured snapshot, design the smallest correct block-level change, apply it with the returned version, and verify the result. A note does not need to be open in the frontend, but it must be visible to the current user.
+Use this skill whenever the task requires creating, understanding, or modifying a WisePen note. Work like a careful note editor: identify the intended note, inspect its latest structured snapshot, design the smallest correct block-level change, apply it with the returned revision, and verify the result. A note does not need to be open in the frontend, but it must be visible to the current user.
+
+## Tool Selection
+
+Use the high-level semantic tools for ordinary work:
+
+- `read_note` reads the latest shallow block view or selected rich structure
+- `grep_note` locates text in a known Note without loading the whole document
+- `edit_note` atomically applies exact text, table-cell, delete, and Markdown insertion edits
+- `write_note` initializes a newly created empty Note from Markdown
+
+Use the low-level `read_note_xml` and `apply_note_patch` tools for advanced edits whose exact content or structure cannot be represented by `edit_note`. Prefer the simpler semantic workflow whenever it can express the user's request. Do not switch to `apply_note_patch` merely to bypass an `edit_note` conflict.
+
+`read_note_resource_text` is a separate fast stored-text reader. It is useful when live block structure is unnecessary, but it does not return a collaborative revision or stable block ids and cannot be the source for an edit.
 
 ## Core Editing Principles
 
@@ -13,8 +26,8 @@ Use this skill whenever the task requires creating, understanding, or modifying 
 2. Never edit from memory or from an old conversation excerpt. Read the current note before planning a change.
 3. Prefer the smallest sufficient diff. Replace content in an existing block when only its content changes; do not delete and recreate a block unnecessarily.
 4. Keep one operation focused on one semantic change. Use several precise operations for several independent blocks.
-5. Treat block ids and the note version as opaque values. Copy them exactly from the latest `read_current_note_for_edit` result.
-6. Do not claim that the note was changed until `apply_current_note_edits` returns successfully.
+5. Treat block ids and revisions as opaque values. Copy them exactly from the latest read in the workflow you are using.
+6. Do not claim that the note was changed until `edit_note`, `write_note`, or `apply_note_patch` returns successfully.
 7. If the user's request is ambiguous, destructive, or conflicts with the current note structure, ask a focused clarification question before applying changes.
 
 ## Expert Workflow
@@ -29,7 +42,7 @@ Classify the request before touching the note:
 - **Reorganize**: identify the affected blocks and preserve their content and hierarchy. There is no dedicated move operation; do not simulate a move unless the complete original content can be reconstructed safely.
 - **Summarize or restructure**: first identify the requested destination and whether the user wants the original content retained. Do not silently destroy source material.
 
-If the request names a heading, paragraph, list item, table, or phrase, locate that exact content in the current note XML and use its public block id. Do not infer ids from position, array order, or text.
+If the request names a heading, paragraph, list item, table, or phrase, locate that exact content with `grep_note` or `read_note` and use its stable block id. Do not infer ids from position, array order, or text. When using the low-level workflow, use only ids from the latest `read_note_xml` result.
 
 ### 2. Identify or create the target note
 
@@ -50,11 +63,162 @@ To create an empty note, call `create_note` with this schema:
 }
 ```
 
-Keep the returned `resource_id`. Creating the resource does not write generated document content. To populate the new note, read it first and then apply one or more `appendRootBlock` operations using the returned version.
+Keep the returned `resource_id`. Creating the resource does not write generated document content. Normally populate it directly with `write_note`:
 
-### 3. Read the target note
+```json
+{
+  "resource_id": "resource id returned by create_note",
+  "markdown": "# Title\n\nInitial content"
+}
+```
 
-Call `read_current_note_for_edit` before every new edit, including the first edit of a newly created note.
+`write_note` reads the current revision internally and refuses to overwrite a non-empty Note. Use `edit_note` after content already exists. The low-level XML/Patch workflow remains available when initialization requires exact structure that Markdown cannot express.
+
+## Preferred Semantic Workflow
+
+### Locate text with `grep_note`
+
+Use `grep_note` when the target Note is known and the task names a literal phrase:
+
+```json
+{
+  "resource_id": "known Note resource id",
+  "query": "literal text",
+  "case_sensitive": false,
+  "max_matches": 20,
+  "block_ids": ["optional known block ids"],
+  "include_ai_content": true
+}
+```
+
+The response includes `revision`, stable `blockId`, `blockType`, `source`, and `excerpt`. Use `search_resources` first when the target Note itself is unknown.
+
+### Read structure with `read_note`
+
+Use a normal shallow read for general understanding:
+
+```json
+{
+  "resource_id": "known Note resource id",
+  "detail": "text",
+  "max_blocks": 200,
+  "include_ai_content": true
+}
+```
+
+Use `detail="outline"` for headings. Use `detail="rich"` only for selected blocks whose advanced structure must be inspected:
+
+```json
+{
+  "resource_id": "known Note resource id",
+  "detail": "rich",
+  "block_ids": ["stable block id"]
+}
+```
+
+or:
+
+```json
+{
+  "resource_id": "known Note resource id",
+  "detail": "rich",
+  "around_block_id": "stable block id",
+  "before": 5,
+  "after": 5
+}
+```
+
+Rules:
+
+- Do not combine `block_ids` and `around_block_id`
+- An unscoped rich read must set `max_blocks` to 50 or fewer
+- Copy `revision` and block ids exactly from the response
+- `features` identify formatting or structure that may require a rich read
+- `fidelity="partial"` or `"opaque"` means the shallow projection is not fully lossless
+
+### Apply semantic edits with `edit_note`
+
+Use `revision` from the latest `read_note` or `grep_note` result for the same Note:
+
+```json
+{
+  "resource_id": "same Note resource id",
+  "revision": "yjs-v1:...",
+  "edits": [
+    {
+      "kind": "replace_text",
+      "block_id": "stable block id",
+      "old_text": "exact unique text",
+      "new_text": "replacement"
+    }
+  ]
+}
+```
+
+Supported edits:
+
+```json
+{
+  "kind": "replace_text",
+  "block_id": "stable block id",
+  "old_text": "exact unique text",
+  "new_text": "replacement text"
+}
+```
+
+```json
+{
+  "kind": "replace_table_cell_text",
+  "block_id": "table block id",
+  "row": 0,
+  "column": 1,
+  "old_text": "exact unique cell text",
+  "new_text": "replacement text"
+}
+```
+
+```json
+{
+  "kind": "delete_block",
+  "block_id": "stable block id"
+}
+```
+
+```json
+{
+  "kind": "insert_after",
+  "anchor_block_id": "stable existing block id",
+  "markdown": "## New section\n\nNew paragraph"
+}
+```
+
+`kind` may be `insert_before` or `insert_after`. Use `append` for new top-level content at the end:
+
+```json
+{
+  "kind": "append",
+  "markdown": "## Final section\n\nContent"
+}
+```
+
+Rules:
+
+- `replace_text` and `replace_table_cell_text` require exact unique `old_text`
+- Rows and columns are zero-based
+- Delete only a complete block the user authorized removing
+- Markdown insertions may generate multiple blocks and nested children
+- Image and divider AI suggestions are not currently supported
+- One call contains 1 to 100 edits and is atomic; any conflict prevents the batch from being written
+
+On `conflict`, inspect the reason and edit index, read or grep again, relocate the target with the new revision and ids, rebuild the whole batch, and retry only when the user's intent remains unambiguous. A conflict alone is not a reason to switch to the low-level Patch workflow.
+
+## Advanced Low-level XML/Patch Workflow
+
+Use this workflow when the requested advanced edit requires exact low-level content or structure that `edit_note` cannot represent.
+
+### Read the target note as XML
+
+Call `read_note_xml` immediately before constructing a low-level Patch for the target Note.
 
 The exact top-level call schema is:
 
@@ -93,7 +257,7 @@ Read the returned `xml` to identify:
 
 The XML is the source of truth for the next edit. Do not use shorthand ids or create ids yourself.
 
-### 4. Design a precise block-level diff
+### Design a precise block-level diff
 
 Choose the operation that matches the user's intent:
 
@@ -114,9 +278,9 @@ Use `insertBlock` only when the new block's full content and type are known. Use
 
 Do not use a made-up operation such as `move`, `update`, `append`, or `replaceText`. `appendRootBlock` is the only supported append operation. Do not send `block_id`, `op`, `content` as a string, or any other shorthand.
 
-## Exact `apply_current_note_edits` Schema
+## Exact `apply_note_patch` Schema
 
-Call this tool only after a successful `read_current_note_for_edit` for the same target note and only after constructing operations from that result.
+Call this tool only after a successful `read_note_xml` for the same target note and only after constructing operations from that result.
 
 The exact top-level call schema is:
 
@@ -133,7 +297,7 @@ Top-level field rules:
 
 - `resource_id` must be the same target note resource id used for the read.
 - `patch_id` must identify this particular edit attempt. Reuse the same `patch_id` only when retrying the exact same operations; use a new id for a newly planned edit.
-- `version` must be copied exactly from the latest `read_current_note_for_edit` result and must start with `yjs-v1:`.
+- `version` must be copied exactly from the latest `read_note_xml` result and must start with `yjs-v1:`.
 - `operations` must contain at least one and at most 200 objects.
 - Nested operation field names are case-sensitive camelCase. Top-level tool argument names are snake_case.
 
@@ -143,7 +307,7 @@ Top-level field rules:
 {
   "opId": "unique operation id within this patch",
   "kind": "replaceContent",
-  "blockId": "public block id from read_current_note_for_edit",
+  "blockId": "public block id from read_note_xml",
   "content": {
     "kind": "inline",
     "items": [
@@ -164,7 +328,7 @@ Top-level field rules:
 {
   "opId": "unique operation id within this patch",
   "kind": "deleteBlock",
-  "blockId": "public block id from read_current_note_for_edit"
+  "blockId": "public block id from read_note_xml"
 }
 ```
 
@@ -174,7 +338,7 @@ Top-level field rules:
 {
   "opId": "unique operation id within this patch",
   "kind": "insertBlock",
-  "anchorBlockId": "public anchor block id from read_current_note_for_edit",
+  "anchorBlockId": "public anchor block id from read_note_xml",
   "position": "before",
   "block": {
     "type": "paragraph",
@@ -286,15 +450,15 @@ Table nesting is exact: `rows` -> cells -> inline items. `headerRows` and `heade
 Use this sequence:
 
 1. Identify the target Note from application context, search results, or an explicit user selection; if the user requested a new Note, call `create_note` and use its returned `resource_id`.
-2. Call `read_current_note_for_edit` for that `resource_id`.
+2. Call `read_note_xml` for that `resource_id`.
 3. Interpret the returned note XML and map the user's request to exact block ids. For an empty note with no suitable anchor, plan `appendRootBlock` operations instead.
 4. Build a minimal, schema-valid operations array.
-5. Call `apply_current_note_edits` with the same `resource_id` and the read version.
+5. Call `apply_note_patch` with the same `resource_id` and the read version.
 6. Inspect the result. Report only the changes confirmed by the tool.
 
 If the apply call fails because the version is stale or the note changed:
 
-1. Call `read_current_note_for_edit` again.
+1. Call `read_note_xml` again.
 2. Re-locate the target blocks in the new XML.
 3. Rebuild the entire plan using the new version and ids.
 4. Use a new `patch_id` for the newly planned patch.
