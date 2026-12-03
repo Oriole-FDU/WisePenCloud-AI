@@ -8,6 +8,9 @@ from common.http.rpc_client import RpcClient
 
 _DEFAULT_SERVICE_NAME = "wisepen-note-collab-service"
 _READ_XML_PATH = "/internal/ai-note/readXml"
+_READ_PATH = "/internal/ai-note/read"
+_GREP_PATH = "/internal/ai-note/grep"
+_EDIT_PATH = "/internal/ai-note/edit"
 _APPLY_PATH = "/internal/ai-note/apply"
 
 
@@ -52,6 +55,53 @@ class NoteCollabClient:
                 msg=msg,
             )
         return response.text
+
+    async def _post_note_data(
+        self,
+        path: str,
+        resource_id: str,
+        request: Mapping[str, Any],
+        *,
+        timeout: float,
+    ) -> dict[str, Any]:
+        data = await self._rpc.post(
+            self._service_name,
+            path,
+            params={"resourceId": resource_id},
+            json=dict(request),
+            timeout=timeout,
+        )
+        if not isinstance(data, dict):
+            raise RpcError(
+                service_name=self._service_name,
+                path=path,
+                msg=f"unexpected data payload: {data!r}",
+            )
+        return data
+
+    async def read_note(self, resource_id: str, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._post_note_data(
+            _READ_PATH,
+            resource_id,
+            request,
+            timeout=self._read_timeout,
+        )
+
+    async def grep_note(self, resource_id: str, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._post_note_data(
+            _GREP_PATH,
+            resource_id,
+            request,
+            timeout=self._read_timeout,
+        )
+
+    async def edit_note(self, resource_id: str, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._post_note_data(
+            _EDIT_PATH,
+            resource_id,
+            request,
+            timeout=self._apply_timeout,
+        )
 
     async def apply_note_ai_diff(self, resource_id: str, request: Mapping[str, Any]) -> dict[str, Any]:
         data = await self._rpc.post(

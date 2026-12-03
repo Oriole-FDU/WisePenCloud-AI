@@ -13,7 +13,8 @@ CATEGORY_TOOLS: dict[str, frozenset[str]] = {
         "update_agent_info", "update_agent_spec",
     }),
     "note_resource": frozenset({
-        "apply_current_note_edits", "create_note", "read_current_note_for_edit", "read_note_resource_text",
+        "apply_note_patch", "create_note", "edit_note", "grep_note", "read_note", "read_note_resource_text",
+        "read_note_xml", "write_note",
     }),
     "questionnaire_resource": frozenset({
         "create_questionnaire", "create_questionnaire_column", "get_questionnaire_version_info",

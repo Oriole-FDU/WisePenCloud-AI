@@ -39,7 +39,7 @@ def register_read_document_resource_text_tool(
         description=(
             "Read the latest converted or extracted text for one current-user-visible Wisepen document resource. "
             "Supported resource types are PDF, DOC, DOCX, PPT, PPTX, XLS, and XLSX. For Note resources, use "
-            "read_note_resource_text."
+            "read_note or grep_note."
         ),
     )
     async def read_document_resource_text(

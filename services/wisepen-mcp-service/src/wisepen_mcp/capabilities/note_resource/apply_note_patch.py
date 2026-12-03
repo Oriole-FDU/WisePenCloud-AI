@@ -89,7 +89,7 @@ class ReplaceContentOperation(BaseModel):
 
     opId: Annotated[str, Field(min_length=1, description="Unique id for this operation within the patch.")]
     kind: Literal["replaceContent"] = Field(description="Replace content of an existing block id.")
-    blockId: Annotated[str, Field(min_length=1, description="Block id returned by read_current_note_for_edit.")]
+    blockId: Annotated[str, Field(min_length=1, description="Block id returned by read_note_xml.")]
     content: PatchContent = Field(description="Replacement content.")
 
 
@@ -98,7 +98,7 @@ class DeleteBlockOperation(BaseModel):
 
     opId: Annotated[str, Field(min_length=1, description="Unique id for this operation within the patch.")]
     kind: Literal["deleteBlock"] = Field(description="Delete an existing block id.")
-    blockId: Annotated[str, Field(min_length=1, description="Block id returned by read_current_note_for_edit.")]
+    blockId: Annotated[str, Field(min_length=1, description="Block id returned by read_note_xml.")]
 
 
 class InsertBlockOperation(BaseModel):
@@ -106,7 +106,7 @@ class InsertBlockOperation(BaseModel):
 
     opId: Annotated[str, Field(min_length=1, description="Unique id for this operation within the patch.")]
     kind: Literal["insertBlock"] = Field(description="Insert a block relative to an existing block id.")
-    anchorBlockId: Annotated[str, Field(min_length=1, description="Anchor block id returned by read_current_note_for_edit.")]
+    anchorBlockId: Annotated[str, Field(min_length=1, description="Anchor block id returned by read_note_xml.")]
     position: Literal["before", "after"] = Field(description="Insert before or after anchorBlockId.")
     block: InsertBlockCandidate = Field(description="Block to insert.")
 
@@ -127,31 +127,34 @@ PatchOperation = Annotated[
 ]
 
 
-def register_apply_current_note_edits_tool(mcp: FastMCP, note_collab_client: NoteCollabClient) -> None:
+def register_apply_note_patch_tool(mcp: FastMCP, note_collab_client: NoteCollabClient) -> None:
     @wisepen_mcp_meta(ToolMeta(
-        tool_name="apply_current_note_edits",
+        tool_name="apply_note_patch",
         policy=ToolPolicyMeta(
             expose_by_default=True,
             risk_level=ToolRiskLevel.MEDIUM,
             timeout_seconds=15.0,
             persist_output=True,
         ),
-        ui_spec=ToolUISpecMeta(display_name="应用笔记编辑", description="将结构化编辑建议应用到当前用户可编辑的笔记。"),
+        ui_spec=ToolUISpecMeta(
+            display_name="应用笔记 Patch",
+            description="将低层结构化编辑建议应用到当前用户可编辑的笔记。",
+        ),
         failure_reason="Note Edit Apply Failed",
     ))
     @mcp.tool(
-        name="apply_current_note_edits",
+        name="apply_note_patch",
         description=(
-            "Apply structured edit suggestions to any editable Wisepen note, whether or not it is currently open. "
-            "Use the resource_id, yjs-v1 version, and block ids returned by read_current_note_for_edit. Existing-block "
-            "operations use blockId or anchorBlockId. For an empty or newly created note with no anchor, use "
-            "appendRootBlock. Suggestions remain subject to user acceptance or rejection."
+            "Apply low-level structured Patch suggestions to an editable WisePen Note. Prefer edit_note for ordinary "
+            "semantic edits. Use this tool after read_note_xml when an advanced edit requires exact content "
+            "or structure that edit_note cannot represent. Do not use it merely to bypass an edit_note conflict. "
+            "Suggestions remain subject to user acceptance or rejection."
         ),
     )
-    async def apply_current_note_edits(
+    async def apply_note_patch(
         resource_id: Annotated[str, Field(description="Note resource id used for the latest structured read.")],
         patch_id: Annotated[str, Field(description="Stable idempotency id for this exact edit attempt.")],
-        version: Annotated[str, Field(pattern=r"^yjs-v1:", description="yjs-v1 version from read_current_note_for_edit.")],
+        version: Annotated[str, Field(pattern=r"^yjs-v1:", description="yjs-v1 version from read_note_xml.")],
         operations: Annotated[
             list[PatchOperation],
             Field(min_length=1, max_length=200, description="Structured note edit operations."),
@@ -175,4 +178,4 @@ def register_apply_current_note_edits_tool(mcp: FastMCP, note_collab_client: Not
         )
 
 
-__all__ = ["register_apply_current_note_edits_tool"]
+__all__ = ["register_apply_note_patch_tool"]
