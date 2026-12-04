@@ -45,7 +45,7 @@ def _render_category_loader_description(
     tools: Sequence[Tool],
 ) -> str:
     lines = [
-        f"Load {category.display_name} tools for the current turn.",
+        f"Expose {category.display_name} tool schemas for the current turn.",
         "",
         category.description.strip(),
         "",
@@ -56,8 +56,9 @@ def _render_category_loader_description(
         lines.append(f"- `{spec.name}`: {_compact_tool_description(spec.description)}")
     lines.extend([
         "",
-        "Calling this loader only makes these tools available for the current turn; "
-        "it does not execute any business operation.",
+        "Calling this loader exposes these tool schemas for the current turn; it does not execute any "
+        "business operation. A tool whose schema appeared in an earlier turn may be called directly "
+        "without loading its category again.",
     ])
     return "\n".join(lines)
 
@@ -93,7 +94,7 @@ class CategoryLoaderTool:
             ),
             ui_spec=ToolUISpec(
                 display_name=f"加载{category.display_name}工具",
-                description=f"为当前轮次加载{category.display_name}工具。",
+                description=f"为当前轮次展示{category.display_name}工具定义。",
             ),
         )
 

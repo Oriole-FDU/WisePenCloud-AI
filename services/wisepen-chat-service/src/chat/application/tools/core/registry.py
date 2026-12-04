@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class ToolScope:
-    """一次请求内的工具可见性和可信上下文快照"""
+    """一次请求内的工具可见性、可调用性和可信上下文快照。"""
 
     def __init__(
         self,
@@ -95,7 +95,9 @@ class ToolScope:
         }
 
     def get(self, name: str) -> Tool | None:
-        return self._tools.get(name)
+        """解析本轮可调用工具，包括尚未向模型展示 schema 的候选工具"""
+        tool = self._tools.get(name)
+        return tool if tool is not None else self._candidate_tools.get(name)
 
     def config_for(self, name: str) -> dict[str, Any] | None:
         config = self._configs.get(name)
