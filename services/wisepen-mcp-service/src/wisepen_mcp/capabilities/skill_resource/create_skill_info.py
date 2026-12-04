@@ -21,7 +21,7 @@ def register_create_skill_info_tool(mcp: FastMCP, ai_asset_client: AIAssetClient
         policy=ToolPolicyMeta(
             expose_by_default=False,
             selection_mode=ToolSelectionMode.CONTEXTUAL,
-            risk_level=ToolRiskLevel.HIGH,
+            risk_level=ToolRiskLevel.MEDIUM,
             timeout_seconds=15.0,
             persist_output=True,
             required_context_keys=("allowed_skill_ids",),

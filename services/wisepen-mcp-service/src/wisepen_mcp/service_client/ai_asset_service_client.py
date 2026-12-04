@@ -13,6 +13,7 @@ from wisepen_mcp.domain.entities import (
     SkillAssetUploadInitAsset,
     SkillAssetUploadInitResult,
     SkillInfo,
+    SkillVersionBundleInfo,
 )
 
 
@@ -20,13 +21,16 @@ _DEFAULT_SERVICE_NAME = "wisepen-ai-asset-service"
 _CREATE_SKILL_PATH = "/skill/createSkill"
 _CHANGE_SKILL_INFO_PATH = "/skill/changeSkillInfo"
 _GET_SKILL_INFO_PATH = "/skill/getSkillInfo"
+_GET_SKILL_VERSION_BUNDLE_INFO_PATH = "/skill/getSkillVersionBundleInfo"
 _INIT_UPLOAD_SKILL_ASSETS_PATH = "/skill/initUploadSkillAssets"
+_PUBLISH_SKILL_VERSION_PATH = "/skill/publishSkillVersion"
 _OSS_CALLBACK_HEADER = "x-oss-callback"
 _CREATE_AGENT_PATH = "/agent/createAgent"
 _CHANGE_AGENT_INFO_PATH = "/agent/changeAgentInfo"
 _GET_AGENT_INFO_PATH = "/agent/getAgentInfo"
 _UPDATE_AGENT_SPEC_PATH = "/agent/updateAgentSpec"
 _GET_AGENT_VERSION_BUNDLE_INFO_PATH = "/agent/getAgentVersionBundleInfo"
+_PUBLISH_AGENT_VERSION_PATH = "/agent/publishAgentVersion"
 
 
 class AIAssetClient:
@@ -83,6 +87,34 @@ class AIAssetClient:
                 msg=f"unexpected data payload: {data!r}",
                 cause=e,
             ) from e
+
+    async def get_skill_version_bundle_info(
+        self,
+        resource_id: str,
+        version: int | None = None,
+    ) -> SkillVersionBundleInfo:
+        params: dict[str, Any] = {"resourceId": resource_id}
+        if version is not None:
+            params["version"] = version
+        data = await self._rpc.post(
+            self._service_name,
+            _GET_SKILL_VERSION_BUNDLE_INFO_PATH,
+            params=params,
+        )
+        if not isinstance(data, dict):
+            raise RpcError(
+                service_name=self._service_name,
+                path=_GET_SKILL_VERSION_BUNDLE_INFO_PATH,
+                msg=f"unexpected data payload: {data!r}",
+            )
+        return SkillVersionBundleInfo.model_validate(data)
+
+    async def publish_skill_version(self, resource_id: str, draft_version: int) -> None:
+        await self._rpc.post(
+            self._service_name,
+            _PUBLISH_SKILL_VERSION_PATH,
+            json={"resourceId": resource_id, "draftVersion": draft_version},
+        )
 
     async def init_upload_skill_assets(
         self,
@@ -192,6 +224,13 @@ class AIAssetClient:
             self._service_name,
             _UPDATE_AGENT_SPEC_PATH,
             json=request.model_dump(by_alias=True),
+        )
+
+    async def publish_agent_version(self, resource_id: str, draft_version: int) -> None:
+        await self._rpc.post(
+            self._service_name,
+            _PUBLISH_AGENT_VERSION_PATH,
+            json={"resourceId": resource_id, "draftVersion": draft_version},
         )
 
     async def get_agent_version_bundle_info(self, resource_id: str, version: int | None = None) -> AgentVersionBundleInfo:

@@ -7,6 +7,7 @@ from common.mcp import OutputCacheSpecMeta, OutputCacheStrategy, ToolMeta, ToolP
 from common.security import PermissionErrorCode, PermissionException, SecurityContextHolder
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
+from wisepen_mcp.domain.entities import VersionStatus
 from wisepen_mcp.domain.error_codes import McpErrorCode
 from wisepen_mcp.service_client import AIAssetClient
 
@@ -22,13 +23,16 @@ def register_get_agent_version_bundle_info_tool(mcp: FastMCP, ai_asset_client: A
     @mcp.tool(
         name="get_agent_version_bundle_info",
         description=(
-            "Read the version bundle of a Wisepen AIAsset Agent: its runtime spec (systemPrompt, model/tool/memory policies), version status, and asset file metadata. "
-            "Leave version empty to read the current published version. Use the returned spec as the base when calling update_agent_spec."
+            "Read an Agent version bundle: runtime spec, version status, and asset metadata. Leave version empty for "
+            "the current published version, pass a published version explicitly for history, or set draft=true for "
+            "the current editable draft. version and draft=true are mutually exclusive. Use the returned spec as the "
+            "base when calling update_agent_spec."
         ),
     )
     async def get_agent_version_bundle_info(
         resource_id: Annotated[str, Field(description="Wisepen Agent resource id.")],
-        version: Annotated[int | None, Field(description="Optional agent version; empty uses the current published version.")] = None,
+        version: Annotated[int | None, Field(ge=1, description="Optional published version; empty uses the current published version.")] = None,
+        draft: Annotated[bool, Field(description="Read the current editable draft instead of a published version.")] = False,
     ) -> dict[str, Any]:
         if not SecurityContextHolder.get_user_id():
             raise PermissionException(PermissionErrorCode.NOT_LOGIN)
@@ -37,13 +41,28 @@ def register_get_agent_version_bundle_info_tool(mcp: FastMCP, ai_asset_client: A
         if not resource_id:
             raise ServiceException(McpErrorCode.AGENT_SPEC_INVALID, "resource_id must not be blank.")
 
-        data = await ai_asset_client.get_agent_version_bundle_info(resource_id, version)
+        if draft and version is not None:
+            raise ServiceException(McpErrorCode.AGENT_SPEC_INVALID, "version must be omitted when draft is true.")
+
+        resolved_version = version
+        if draft:
+            agent_info = await ai_asset_client.get_agent_info(resource_id)
+            resolved_version = agent_info.version + 1
+
+        data = await ai_asset_client.get_agent_version_bundle_info(resource_id, resolved_version)
+        expected_status = VersionStatus.DRAFT if draft else VersionStatus.PUBLISHED
+        if data.status != expected_status:
+            raise ServiceException(
+                McpErrorCode.AGENT_SPEC_INVALID,
+                f"requested {expected_status.value} version but received {data.status.value if data.status else 'UNKNOWN'}.",
+            )
         return {
             "resource_id": data.resource_id,
             "version": data.version,
             "status": data.status.name if data.status else None,
             "spec": data.spec,
             "assets": data.assets,
+            "draft": draft,
         }
 
 

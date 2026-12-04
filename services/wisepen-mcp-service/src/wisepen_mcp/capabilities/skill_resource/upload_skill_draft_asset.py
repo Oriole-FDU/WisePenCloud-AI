@@ -46,8 +46,8 @@ def register_upload_skill_draft_asset_tool(mcp: FastMCP, ai_asset_client: AIAsse
         name="upload_skill_draft_asset",
         description=(
             "Upload one UTF-8 text asset to an existing Wisepen AIAsset Skill draft. "
-            "Use this after create_skill_info or get_skill_info provides resource_id and draft_version. "
-            "Pass path as the target directory and name as the file name. "
+            "Use this after create_skill_info returns draft_version, or use the version returned by get_skill_version_bundle_info(draft=true) as draft_version. "
+            "Before replacing an existing file, read it with read_skill_draft_asset. Pass path as the target directory and name as the file name. "
             "Upload the updated content to modify an existing draft file, or upload new content to add a new draft file. "
             "Call once per file. This tool does not create Skill info, update metadata, upload binary assets, or publish."
         ),

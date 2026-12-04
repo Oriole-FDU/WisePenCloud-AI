@@ -5,10 +5,11 @@ from common.mcp import ToolCategoryMeta, get_tool_metas, register_tool_categorie
 
 CATEGORY_TOOLS: dict[str, frozenset[str]] = {
     "skill_resource": frozenset({
-        "create_skill_info", "get_skill_info", "update_skill_info", "upload_skill_draft_asset",
+        "create_skill_info", "get_skill_info", "get_skill_version_bundle_info", "publish_skill_version",
+        "read_skill_draft_asset", "update_skill_info", "upload_skill_draft_asset",
     }),
     "agent_resource": frozenset({
-        "create_agent_info", "get_agent_info", "get_agent_version_bundle_info",
+        "create_agent_info", "get_agent_info", "get_agent_version_bundle_info", "publish_agent_version",
         "update_agent_info", "update_agent_spec",
     }),
     "note_resource": frozenset({
@@ -55,12 +56,12 @@ TOOL_CATEGORIES: tuple[ToolCategoryMeta, ...] = (
     ToolCategoryMeta(
         name="skill_resource",
         display_name="技能资源",
-        description="Create, inspect, update, and upload assets for WisePen Skill drafts.",
+        description="Create, inspect, update, read, and publish WisePen Skill versions and draft assets.",
     ),
     ToolCategoryMeta(
         name="agent_resource",
         display_name="Agent 资源",
-        description="Create, inspect, and update WisePen AIAsset Agent records and draft specifications.",
+        description="Create, inspect, update, and publish WisePen AIAsset Agent records and version specifications.",
     ),
     ToolCategoryMeta(
         name="note_resource",

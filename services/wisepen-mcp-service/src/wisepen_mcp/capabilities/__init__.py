@@ -16,6 +16,7 @@ from wisepen_mcp.capabilities.web_search import register_web_search_tools
 from wisepen_mcp.service_client import (
     AIAssetClient,
     DocumentClient,
+    FileStorageClient,
     MediaClient,
     NoteClient,
     NoteCollabClient,
@@ -30,6 +31,7 @@ def build_mcp_server(
     note_collab_client: NoteCollabClient,
     resource_client: ResourceClient,
     document_client: DocumentClient,
+    file_storage_client: FileStorageClient,
     media_client: MediaClient,
     note_client: NoteClient,
     user_client: UserClient,
@@ -44,7 +46,7 @@ def build_mcp_server(
         ),
     )
     apply_capability_guard(mcp)
-    register_skill_resource_tools(mcp, ai_asset_client)
+    register_skill_resource_tools(mcp, ai_asset_client, file_storage_client)
     register_agent_resource_tools(mcp, ai_asset_client)
     register_note_resource_tools(mcp, note_collab_client, resource_client, note_client)
     register_resource_tools(mcp, resource_client)

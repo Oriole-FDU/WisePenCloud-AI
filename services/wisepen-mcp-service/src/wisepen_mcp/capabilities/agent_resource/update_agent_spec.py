@@ -15,7 +15,7 @@ from wisepen_mcp.service_client import AIAssetClient
 def register_update_agent_spec_tool(mcp: FastMCP, ai_asset_client: AIAssetClient) -> None:
     @wisepen_mcp_meta(ToolMeta(
         tool_name="update_agent_spec",
-        policy=ToolPolicyMeta(expose_by_default=True, risk_level=ToolRiskLevel.HIGH, timeout_seconds=30.0, persist_output=True),
+        policy=ToolPolicyMeta(expose_by_default=True, risk_level=ToolRiskLevel.MEDIUM, timeout_seconds=30.0, persist_output=True),
         ui_spec=ToolUISpecMeta(display_name="更新 Agent 配置", description="整体替换 Agent 的运行配置。"),
         failure_reason="Agent Spec Update Failed",
     ))

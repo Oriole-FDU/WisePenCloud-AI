@@ -10,6 +10,7 @@ from wisepen_mcp.core.config.nacos import nacos_client_manager
 from wisepen_mcp.service_client import (
     AIAssetClient,
     DocumentClient,
+    FileStorageClient,
     MediaClient,
     NoteClient,
     NoteCollabClient,
@@ -52,6 +53,10 @@ class Container(containers.DeclarativeContainer):
     )
     document_client = providers.Singleton(
         DocumentClient,
+        rpc=rpc_client,
+    )
+    file_storage_client = providers.Singleton(
+        FileStorageClient,
         rpc=rpc_client,
     )
     media_client = providers.Singleton(

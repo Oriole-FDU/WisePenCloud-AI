@@ -62,6 +62,8 @@ from wisepen_mcp.domain.entities.skill import (
     SkillAssetUploadInitResult,
     SkillAssetUploadTicket,
     SkillInfo,
+    SkillVersionAsset,
+    SkillVersionBundleInfo,
 )
 from wisepen_mcp.domain.entities.note import NoteSearchText
 from wisepen_mcp.domain.entities.user import (
@@ -134,6 +136,8 @@ __all__ = [
     "SkillAssetUploadInitResult",
     "SkillAssetUploadTicket",
     "SkillInfo",
+    "SkillVersionAsset",
+    "SkillVersionBundleInfo",
     "TagCreateRequest",
     "TagDeleteRequest",
     "TagMoveRequest",

@@ -4,16 +4,12 @@ from typing import Any, Mapping
 from pydantic import Field
 
 from wisepen_mcp.domain.entities.base import ApiModel
+from wisepen_mcp.domain.entities.version import VersionStatus
 
 
 class AIResourceSourceType(str, Enum):
     BY_AGENT = "BY_AGENT"
     MANUAL = "MANUAL"
-
-
-class VersionStatus(str, Enum):
-    DRAFT = "DRAFT"
-    PUBLISHED = "PUBLISHED"
 
 
 class AgentInfo(ApiModel):
