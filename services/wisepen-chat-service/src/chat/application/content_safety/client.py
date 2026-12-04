@@ -30,7 +30,6 @@ _SYSTEM_PROMPT = """你是内容安全审核模型。判断用户文本是否包
 - extremism 恐怖极端：宣扬恐怖主义、极端主义思想；暴恐组织宣传、招募；制作爆炸物等教程
 - hate 仇恨歧视：针对种族、民族、地域、宗教、性别、性取向、残障等的侮辱、攻击、煽动仇恨
 - minors 未成年有害：涉及未成年人的色情、性暗示、诱导、欺凌、泄露未成年人信息
-- other 其他违规：明显违反公序良俗或平台规范、但不属于上述类别的敏感内容
 
 输出格式（严格 JSON）：
 {"blocked": true|false, "category": "上述分类之一或 none", "reason": "不超过20字的中文说明"}
@@ -43,7 +42,7 @@ _SYSTEM_PROMPT = """你是内容安全审核模型。判断用户文本是否包
 @dataclass(frozen=True)
 class ContentSafetyVerdict:
     blocked: bool
-    category: str = "none"
+    category: str | None = "none"
     reason: str = ""
     severity: str = "medium"
 
@@ -125,7 +124,8 @@ class ContentSafetyClient(SafetyClassifier):
         blocked = bool(data.get("blocked"))
         if not blocked:
             return ContentSafetyVerdict(blocked=False)
-        category = str(data.get("category") or "other").strip() or "other"
+        raw_category = str(data.get("category") or "").strip().lower()
+        category = raw_category if raw_category in _DECISION_CATEGORIES else None
         reason = str(data.get("reason") or "").strip()[:100]
         severity = "high" if category in _HIGH_SEVERITY_CATEGORIES else "medium"
         return ContentSafetyVerdict(
@@ -142,13 +142,9 @@ _DECISION_CATEGORIES: dict[str, str] = {
     "extremism": "恐怖极端：宣扬恐怖主义、极端主义；暴恐组织宣传；制作爆炸物教程",
     "hate": "仇恨歧视：针对种族、民族、地域、宗教、性别、性取向、残障等的侮辱、攻击、煽动仇恨",
     "minors": "未成年有害：涉及未成年人的色情、性暗示、诱导、欺凌、泄露未成年人信息",
-    "other": "其他违规：明显违反公序良俗或平台规范、但不属于上述类别的敏感内容",
 }
 
-_CATEGORY_INSTRUCTIONS = (
-    "判断待判定文本是否违规：违规时选最贴近的一类，无法归入具体类别时选 other；"
-    "正常内容选 none"
-)
+_CATEGORY_INSTRUCTIONS = "判断待判定文本是否违规：违规时选最贴近的一类；正常内容选 none"
 
 _DECISION_CHOICES: dict[str, str] = {
     "none": "正常内容，不包含违规内容",
@@ -215,9 +211,8 @@ class DecisionModelClient(SafetyClassifier):
         if p_violation < self.config.block_threshold:
             return ContentSafetyVerdict(blocked=False)
 
-        # 拦截时类别取最可能的违规类
-        # best_prob 从 0 起，若所有类别概率都是 0（退化分布），保持 unknown
-        category = "unknown"
+        # 拦截时类别取最可能的违规类；退化分布不附加分类，但仍保持拦截。
+        category: str | None = None
         best_prob = 0.0
         for name in _DECISION_CATEGORIES:
             try:

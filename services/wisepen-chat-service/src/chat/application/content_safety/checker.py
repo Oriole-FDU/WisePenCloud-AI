@@ -232,16 +232,16 @@ class ContentSafetyChecker:
 def _parse_frame(frame: str) -> tuple[str, str, Optional[str]]:
     """解析 SSE 帧，返回 (kind, text, text_id)。"""
     if not isinstance(frame, str) or not frame.startswith("data: "):
-        return "other", "", None
+        return "ignored", "", None
     payload = frame[len("data: "):].strip()
     if not payload:
-        return "other", "", None
+        return "ignored", "", None
     try:
         data = json.loads(payload)
     except json.JSONDecodeError:
-        return "other", "", None
+        return "ignored", "", None
     if not isinstance(data, dict):
-        return "other", "", None
+        return "ignored", "", None
     t = data.get("type")
     if t == "text-delta":
         return "text-delta", data.get("delta") or "", data.get("id")
@@ -251,4 +251,4 @@ def _parse_frame(frame: str) -> tuple[str, str, Optional[str]]:
         return "text-start", "", data.get("id")
     if t == "text-end":
         return "text-end", "", data.get("id")
-    return "other", "", None
+    return "ignored", "", None
