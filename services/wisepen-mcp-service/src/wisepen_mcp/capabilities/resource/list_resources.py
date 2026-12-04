@@ -7,6 +7,7 @@ from common.mcp import OutputCacheSpecMeta, OutputCacheStrategy, ToolMeta, ToolP
 from common.security import PermissionErrorCode, PermissionException, SecurityContextHolder
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
+from wisepen_mcp.domain.entities import ResourceType
 from wisepen_mcp.domain.error_codes import McpErrorCode
 from wisepen_mcp.service_client import ResourceClient
 
@@ -43,8 +44,8 @@ def register_list_resources_tool(mcp: FastMCP, resource_client: ResourceClient) 
             Field(description="Optional folder/tag id filter; empty means all visible resources in the space."),
         ] = None,
         resource_type: Annotated[
-            str | None,
-            Field(description="Optional resource type filter, e.g. NOTE, PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX."),
+            ResourceType | None,
+            Field(description="Optional ResourceType filter; omit to list all resource types in the selected space."),
         ] = None,
         tag_query_logic_mode: Annotated[str, Field(description="Multi-tag logic: AND or OR.")] = "OR",
         include_my_interaction: Annotated[
@@ -70,7 +71,7 @@ def register_list_resources_tool(mcp: FastMCP, resource_client: ResourceClient) 
         if sort_dir not in _SORT_DIR_VALUES:
             raise ServiceException(McpErrorCode.CLOUD_DISK_REQUEST_INVALID, "sort_dir must be ASC or DESC.")
         resolved_tag_ids = [str(tag_id).strip() for tag_id in (tag_ids or []) if str(tag_id).strip()]
-        resolved_resource_type = resource_type.strip().upper() if resource_type and resource_type.strip() else None
+        resolved_resource_type = resource_type.value if resource_type is not None else None
 
         page_data = await resource_client.list_resources(
             group_id=resolved_group_id,

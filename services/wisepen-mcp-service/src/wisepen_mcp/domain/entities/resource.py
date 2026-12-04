@@ -16,8 +16,12 @@ class ResourceType(str, Enum):
     PPTX = "PPTX"
     XLS = "XLS"
     XLSX = "XLSX"
+    IMAGE = "IMAGE"
+    VIDEO = "VIDEO"
+    AUDIO = "AUDIO"
     SKILL = "SKILL"
     AGENT = "AGENT"
+    QUESTIONNAIRE = "QUESTIONNAIRE"
     SINGLE_HTML_PAGE = "SINGLE_HTML_PAGE"
     UNKNOWN = "UNKNOWN"
 

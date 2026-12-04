@@ -97,20 +97,22 @@ class ResourceClient:
         self,
         *,
         keyword: str,
-        resource_types: list[str],
+        resource_types: list[str] | None,
         page: int,
         size: int,
     ) -> PageResult[SearchHitItem]:
+        params: dict[str, Any] = {
+            "keyword": keyword,
+            "scope": "ALL",
+            "page": page,
+            "size": size,
+        }
+        if resource_types:
+            params["resourceTypes"] = resource_types
         data = await self._rpc.get(
             self._service_name,
             _GLOBAL_SEARCH_RESOURCES_PATH,
-            params={
-                "keyword": keyword,
-                "scope": "ALL",
-                "resourceTypes": resource_types,
-                "page": page,
-                "size": size,
-            },
+            params=params,
         )
         if not isinstance(data, dict):
             raise RpcError(
