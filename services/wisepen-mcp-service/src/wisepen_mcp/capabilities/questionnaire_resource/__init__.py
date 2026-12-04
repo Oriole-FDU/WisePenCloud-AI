@@ -6,6 +6,7 @@ from wisepen_mcp.capabilities.questionnaire_resource.get_questionnaire_version_i
 from wisepen_mcp.capabilities.questionnaire_resource.publish_questionnaire_version import register_publish_questionnaire_version_tool
 from wisepen_mcp.capabilities.questionnaire_resource.update_questionnaire_column import register_update_questionnaire_column_tool
 from wisepen_mcp.capabilities.questionnaire_resource.update_questionnaire_pages import register_update_questionnaire_pages_tool
+from wisepen_mcp.capabilities.questionnaire_resource.update_questionnaire_submission_policy import register_update_questionnaire_submission_policy_tool
 from wisepen_mcp.service_client import QuestionnaireClient
 
 
@@ -15,6 +16,7 @@ def register_questionnaire_resource_tools(mcp: FastMCP, questionnaire_client: Qu
     register_create_questionnaire_column_tool(mcp, questionnaire_client)
     register_update_questionnaire_column_tool(mcp, questionnaire_client)
     register_update_questionnaire_pages_tool(mcp, questionnaire_client)
+    register_update_questionnaire_submission_policy_tool(mcp, questionnaire_client)
     register_publish_questionnaire_version_tool(mcp, questionnaire_client)
 
 

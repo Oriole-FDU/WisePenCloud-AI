@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from wisepen_mcp.domain.entities.base import ApiModel
 
@@ -103,6 +103,14 @@ class QuestionnaireSubmissionPolicy(ApiModel):
     start_time: str | None = None
     end_time: str | None = None
 
+    @model_validator(mode="after")
+    def validate_answer_visibility(self) -> "QuestionnaireSubmissionPolicy":
+        if self.show_answers_after_submit and (
+            self.max_submissions_per_user is None or self.max_submissions_per_user <= 0
+        ):
+            raise ValueError("maxSubmissionsPerUser must be a positive integer when showAnswersAfterSubmit is true")
+        return self
+
 
 class QuestionnaireDefinition(ApiModel):
     questionnaire_type: QuestionnaireType
@@ -142,6 +150,14 @@ class QuestionnairePagesUpdateRequest(ApiModel):
     pages: list[QuestionnairePage]
 
 
+class QuestionnaireDraftSettingsUpdateRequest(ApiModel):
+    resource_id: str
+    version: int
+    submission_policy: QuestionnaireSubmissionPolicy
+    description: str | None = None
+    completion_message: str | None = None
+
+
 __all__ = [
     "BooleanQuestionnaireColumn",
     "ChoiceOption",
@@ -152,6 +168,7 @@ __all__ = [
     "QuestionnaireColumnSaveRequest",
     "QuestionnaireCreateRequest",
     "QuestionnaireDefinition",
+    "QuestionnaireDraftSettingsUpdateRequest",
     "QuestionnaireInfo",
     "QuestionnairePage",
     "QuestionnairePageItem",

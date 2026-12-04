@@ -1,6 +1,6 @@
 ---
 name: questionnaire-builder
-description: Create, inspect, and publish complete WisePen questionnaires and exams, including questions, answer keys, explanations, and page layout. Use when a user asks to generate, create, save, view, inspect, or publish a WisePen questionnaire or exam.
+description: Create, inspect, and publish complete WisePen questionnaires and exams, including questions, answer keys, explanations, page layout, and submission policy. Use when a user asks to generate, create, save, view, inspect, or publish a WisePen questionnaire or exam.
 ---
 
 # WisePen Questionnaire Builder
@@ -23,9 +23,9 @@ Read [references/question-types.md](references/question-types.md) before creatin
 
 ### 1. Establish the intended definition
 
-Determine the title, `QUESTIONNAIRE` or `EXAM` type, purpose, question content, requiredness, choices or constraints, answer keys for an exam, and page grouping. Ask a focused question only when a missing decision would materially change the result. Otherwise make conservative domain-appropriate choices.
+Determine the title, `QUESTIONNAIRE` or `EXAM` type, purpose, question content, requiredness, choices or constraints, answer keys for an exam, page grouping, submission limits, and whether an exam should reveal answers after the final allowed submission. Ask a focused question only when a missing decision would materially change the result. Otherwise make conservative domain-appropriate choices.
 
-For `QUESTIONNAIRE`, normally omit `defaultValue` and `answerExplanation`. For `EXAM`, provide a valid `defaultValue` and useful `answerExplanation` for objectively gradable questions whenever the requested content supports one. Do not fabricate a definitive answer for subjective questions.
+For `QUESTIONNAIRE`, normally omit `defaultValue` and `answerExplanation`, and keep `showAnswersAfterSubmit=false`. For `EXAM`, provide a valid `defaultValue` and useful `answerExplanation` for objectively gradable questions whenever the requested content supports one. Do not fabricate a definitive answer for subjective questions. For formal exams, keep `showAnswersAfterSubmit=false` unless the user asks otherwise. For practice or self-assessment with explanations, prefer `showAnswersAfterSubmit=true` with a positive `maxSubmissionsPerUser`; answers appear only after the final allowed submission.
 
 ### 2. Create the empty resource
 
@@ -79,7 +79,13 @@ Example:
 
 Indexes express ordering; the backend returns normalized page and question numbers.
 
-### 5. Verify the saved draft
+### 5. Save submission policy and messages
+
+Read the current draft with `get_questionnaire_version_info(draft=true)` and copy its complete `submissionPolicy`. If any policy, description, or completion-message field should change, call `update_questionnaire_submission_policy` after applying only the intended changes. Preserve every policy field that should remain unchanged. The policy controls anonymity, per-user submission limits, server-side draft allowance, editing after submission, answer visibility, and the submission time window.
+
+For `showAnswersAfterSubmit=true`, set `maxSubmissionsPerUser` to a positive integer. This setting affects only `EXAM`; configured CHOICE and BOOLEAN answers and explanations are returned only when the user consumes the final allowed submission. Omit `description` and `completion_message` to preserve their current values; pass an empty string only when the user intends to clear one.
+
+### 6. Verify the saved draft
 
 Call `get_questionnaire_version_info` with `draft=true` and verify all of the following before reporting completion:
 
@@ -89,11 +95,13 @@ Call `get_questionnaire_version_info` with `draft=true` and verify all of the fo
 - every choice has a unique backend-provided `optionId`;
 - CHOICE exam answers reference valid option ids with the correct single/multiple shape;
 - page items reference existing questions without duplicates;
-- all intended questions appear in the page layout.
+- all intended questions appear in the page layout;
+- the complete submission policy matches the intended anonymity, limits, editing, timing, and answer visibility behavior;
+- when `showAnswersAfterSubmit=true`, `maxSubmissionsPerUser` is a positive integer.
 
-Report the resource id, draft version, question count, page count, and that the resource remains unpublished unless the user explicitly requested publication.
+Report the resource id, draft version, question count, page count, submission policy summary, and that the resource remains unpublished unless the user explicitly requested publication.
 
-### 6. Publish only on explicit request
+### 7. Publish only on explicit request
 
 When the user explicitly asks to publish the questionnaire or exam, first call `get_questionnaire_version_info` with `draft=true` and repeat the verification above. Then call `publish_questionnaire_version` with the same `resource_id` and the exact verified `draft_version`. Report the returned `published_version` and `next_draft_version`. Creating or completing a draft does not by itself authorize publication.
 

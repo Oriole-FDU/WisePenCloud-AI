@@ -8,6 +8,7 @@ from wisepen_mcp.domain.entities import (
     QuestionnaireColumn,
     QuestionnaireColumnSaveRequest,
     QuestionnaireCreateRequest,
+    QuestionnaireDraftSettingsUpdateRequest,
     QuestionnaireInfo,
     QuestionnairePage,
     QuestionnairePagesUpdateRequest,
@@ -21,6 +22,7 @@ _GET_QUESTIONNAIRE_DRAFT_PATH = "/questionnaire/getQuestionnaireDraft"
 _CREATE_QUESTIONNAIRE_COLUMN_PATH = "/questionnaire/createQuestionnaireColumn"
 _UPDATE_QUESTIONNAIRE_COLUMN_PATH = "/questionnaire/updateQuestionnaireColumn"
 _UPDATE_QUESTIONNAIRE_PAGES_PATH = "/questionnaire/updateQuestionnairePages"
+_UPDATE_QUESTIONNAIRE_SUBMISSION_POLICY_PATH = "/questionnaire/updateQuestionnaireSubmissionPolicy"
 _PUBLISH_QUESTIONNAIRE_VERSION_PATH = "/questionnaire/publishQuestionnaireVersion"
 
 _COLUMN_ADAPTER = TypeAdapter(QuestionnaireColumn)
@@ -81,6 +83,16 @@ class QuestionnaireClient:
             json=request.model_dump(by_alias=True, exclude_none=True),
         )
         return self._validate_column(_UPDATE_QUESTIONNAIRE_COLUMN_PATH, data)
+
+    async def update_questionnaire_submission_policy(
+        self,
+        request: QuestionnaireDraftSettingsUpdateRequest,
+    ) -> None:
+        await self._rpc.post(
+            self._service_name,
+            _UPDATE_QUESTIONNAIRE_SUBMISSION_POLICY_PATH,
+            json=request.model_dump(by_alias=True, exclude_none=True),
+        )
 
     async def publish_questionnaire_version(self, resource_id: str, draft_version: int) -> None:
         await self._rpc.post(

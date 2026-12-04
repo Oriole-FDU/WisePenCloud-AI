@@ -18,6 +18,7 @@ CATEGORY_TOOLS: dict[str, frozenset[str]] = {
     "questionnaire_resource": frozenset({
         "create_questionnaire", "create_questionnaire_column", "get_questionnaire_version_info",
         "publish_questionnaire_version", "update_questionnaire_column", "update_questionnaire_pages",
+        "update_questionnaire_submission_policy",
     }),
     "resource_file": frozenset({
         "create_folder", "get_resource_base_info", "get_resource_tag_tree",
