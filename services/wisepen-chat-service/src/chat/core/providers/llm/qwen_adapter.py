@@ -199,7 +199,7 @@ class QwenAdapter(LLMProvider):
             multimodal=model_request.model.support_vision,
         )
 
-        client = dashscope.Client(
+        client = dashscope.AsyncClient(
             **without_none({
                 "api_key": model_request.api_key, # 鉴权密钥
                 # 通过 base_url 覆盖默认 endpoint，未配置时保留 SDK 默认地址
@@ -230,8 +230,8 @@ class QwenAdapter(LLMProvider):
                 if model_request.model.support_vision
                 else client.chat.completions
             )
-            responses = resource.create(**without_none(request_kwargs))
-            for response in responses:
+            responses = await resource.create(**without_none(request_kwargs))
+            async for response in responses:
                 status_code = read_provider_value(response, "status_code")
                 if status_code and int(status_code) >= 400:
                     code = read_provider_value(response, "code", "")
@@ -290,7 +290,7 @@ class QwenAdapter(LLMProvider):
         except Exception as e:
             raise ServiceException(ChatErrorCode.LLM_GENERATION_FAILED, custom_msg=f"Qwen Provider Error: {e}")
         finally:
-            client.close()
+            await client.aclose()
 
         for index in sorted(tool_acc):
             acc = tool_acc[index]
