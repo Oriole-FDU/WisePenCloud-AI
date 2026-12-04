@@ -14,6 +14,7 @@ from wisepen_mcp.service_client import (
     MediaClient,
     NoteClient,
     NoteCollabClient,
+    QuestionnaireClient,
     ResourceClient,
     UserClient,
 )
@@ -65,6 +66,10 @@ class Container(containers.DeclarativeContainer):
     )
     note_client = providers.Singleton(
         NoteClient,
+        rpc=rpc_client,
+    )
+    questionnaire_client = providers.Singleton(
+        QuestionnaireClient,
         rpc=rpc_client,
     )
     user_client = providers.Singleton(

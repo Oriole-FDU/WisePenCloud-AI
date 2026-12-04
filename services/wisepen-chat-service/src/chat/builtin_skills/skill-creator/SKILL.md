@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: Guide for creating or updating Wisepen AIAsset Skills that extend Wisepen with specialized knowledge, workflows, bundled text references, or script assets. Use when users want to design a new Skill, revise an existing Skill, or save Skill content as a Wisepen draft.
+description: Guide for creating, updating, or publishing Wisepen AIAsset Skills that extend Wisepen with specialized knowledge, workflows, bundled text references, or script assets. Use when users want to design a new Skill, revise an existing Skill, save Skill content as a draft, or publish a reviewed Skill version.
 ---
 
 # Skill Creator
@@ -75,12 +75,12 @@ Every SKILL.md consists of:
 
 #### Wisepen AIAsset Drafts
 
-Wisepen Skills are saved as AIAsset drafts through controlled tools, not by creating a local skill directory. Use `create_skill_info` for new Skills, `get_skill_info` to inspect existing Skills and obtain the current draft version, `update_skill_info` only when metadata must change, then use `upload_skill_draft_asset` once per text asset.
+Wisepen Skills are saved as AIAsset drafts through controlled tools, not by creating a local skill directory. Use `create_skill_info` for new Skills. For existing Skills, use `get_skill_info`, inspect the current draft with `get_skill_version_bundle_info(draft=true)`, and read every existing file that will change with `read_skill_draft_asset` before uploading its replacement. Use `update_skill_info` only when metadata must change, then use `upload_skill_draft_asset` once per changed or new text asset.
 
 - New Skills require a display `title`, `name`, and `description`.
 - Existing Skills require `resource_id` for inspection, and require `resource_id`, `name`, and `description` only when updating metadata.
 - Upload each changed or new text file with `path` as the directory and `name` as the file name.
-- Saving a draft never publishes the Skill. Unless a publishing tool is provided in the future, publication remains outside this workflow.
+- Saving a draft never publishes the Skill. Use `publish_skill_version` only when the user explicitly asks to publish that specific Skill after the current draft has been reviewed and verified.
 
 #### Bundled Resources (optional)
 
@@ -305,7 +305,9 @@ Use `get_skill_info` for an existing Skill:
 
 - Provide `resource_id`.
 - Read the returned `resource_id`, `name`, `description`, `source_type`, `version`, and `draft_version`.
-- Use the returned `draft_version` for asset uploads.
+- Call `get_skill_version_bundle_info` with `draft=true` to verify the current draft version and inspect its complete asset manifest.
+- Before replacing an existing file, call `read_skill_draft_asset` with the same `resource_id` and exact manifest path. Never overwrite an existing draft file from memory or from a published-version excerpt.
+- Use the verified draft version for asset uploads.
 
 Use `update_skill_info` only when existing metadata must change:
 
@@ -313,7 +315,7 @@ Use `update_skill_info` only when existing metadata must change:
 - Keep `name` and `description` aligned with `/SKILL.md` frontmatter.
 - If the next step needs a current `draft_version`, call `get_skill_info` after updating.
 
-These tools only create, read, or update Skill information. They do not upload files and never publish.
+These information tools do not upload files or publish versions.
 
 ### Step 4: Edit the Skill and Upload Draft Assets
 
@@ -357,7 +359,7 @@ Use `upload_skill_draft_asset` once per file:
 - `path` must be `/` or an absolute POSIX directory path such as `/references`; `name` must be a file name only, not a path, and must not be `.` or `..`.
 - Upload one file per tool call. Do not batch multiple files into a single call.
 
-The tool does light `/SKILL.md` structure checks and validates asset path/name before uploading. It saves draft assets only and never publishes.
+The tool does light `/SKILL.md` structure checks and validates asset path/name before uploading. It saves draft assets only and does not publish.
 
 ### Step 5: Validate the Skill
 
@@ -367,8 +369,10 @@ Once development of the skill is complete, validate the draft content to catch b
 - Confirm `name` is lowercase hyphen-case and matches the metadata saved with `create_skill_info` or `update_skill_info`.
 - Confirm `description` includes both what the Skill does and specific triggers or contexts for when to use it.
 - Confirm the body is non-empty, concise, and points to any references or scripts by exact path/name.
-- Confirm every referenced bundled resource was uploaded with `upload_skill_draft_asset`.
+- Call `get_skill_version_bundle_info` with `draft=true` and confirm every referenced bundled resource appears in the returned manifest.
+- Re-read each changed text file with `read_skill_draft_asset` and verify the saved content.
 - If scripts are included and execution is possible in the current environment, run a representative sample.
+- If the user explicitly requested publication, call `publish_skill_version` with the exact verified `draft_version` only after these checks pass; otherwise report that the Skill remains a draft.
 
 ### Step 6: Iterate
 

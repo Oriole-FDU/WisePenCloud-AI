@@ -43,6 +43,7 @@ mcp_server = build_mcp_server(
     file_storage_client=container.file_storage_client(),
     media_client=container.media_client(),
     note_client=container.note_client(),
+    questionnaire_client=container.questionnaire_client(),
     user_client=container.user_client(),
 )
 mcp_app = mcp_server.streamable_http_app()

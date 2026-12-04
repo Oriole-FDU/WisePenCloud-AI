@@ -15,6 +15,10 @@ CATEGORY_TOOLS: dict[str, frozenset[str]] = {
     "note_resource": frozenset({
         "apply_current_note_edits", "create_note", "read_current_note_for_edit", "read_note_resource_text",
     }),
+    "questionnaire_resource": frozenset({
+        "create_questionnaire", "create_questionnaire_column", "get_questionnaire_version_info",
+        "publish_questionnaire_version", "update_questionnaire_column", "update_questionnaire_pages",
+    }),
     "resource_file": frozenset({
         "create_folder", "get_resource_base_info", "get_resource_tag_tree",
         "get_resource_user_interaction_record", "list_resources", "mount_resources_to_group",
@@ -69,6 +73,14 @@ TOOL_CATEGORIES: tuple[ToolCategoryMeta, ...] = (
         description=(
             "Create, read, and apply structured edits to WisePen notes. "
             "This category does not organize resource folders or manage comments."
+        ),
+    ),
+    ToolCategoryMeta(
+        name="questionnaire_resource",
+        display_name="问卷",
+        description=(
+            "Read, create, edit, and explicitly publish questionnaire or exam versions. "
+            "This category does not manage submissions."
         ),
     ),
     ToolCategoryMeta(

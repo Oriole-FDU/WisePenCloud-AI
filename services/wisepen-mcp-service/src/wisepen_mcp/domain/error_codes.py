@@ -42,3 +42,6 @@ class McpErrorCode(IErrorCode):
     # 媒体处理
     MEDIA_PROCESS_REQUEST_FAILED = (49001, "媒体处理请求失败")
     MEDIA_PROCESS_RESPONSE_INVALID = (49002, "媒体处理返回数据不合法")
+
+    # 问卷
+    QUESTIONNAIRE_REQUEST_INVALID = (50001, "Questionnaire 请求不合法")

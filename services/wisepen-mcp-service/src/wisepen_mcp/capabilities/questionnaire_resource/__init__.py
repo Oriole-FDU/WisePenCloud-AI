@@ -1,0 +1,21 @@
+from mcp.server.fastmcp import FastMCP
+
+from wisepen_mcp.capabilities.questionnaire_resource.create_questionnaire import register_create_questionnaire_tool
+from wisepen_mcp.capabilities.questionnaire_resource.create_questionnaire_column import register_create_questionnaire_column_tool
+from wisepen_mcp.capabilities.questionnaire_resource.get_questionnaire_version_info import register_get_questionnaire_version_info_tool
+from wisepen_mcp.capabilities.questionnaire_resource.publish_questionnaire_version import register_publish_questionnaire_version_tool
+from wisepen_mcp.capabilities.questionnaire_resource.update_questionnaire_column import register_update_questionnaire_column_tool
+from wisepen_mcp.capabilities.questionnaire_resource.update_questionnaire_pages import register_update_questionnaire_pages_tool
+from wisepen_mcp.service_client import QuestionnaireClient
+
+
+def register_questionnaire_resource_tools(mcp: FastMCP, questionnaire_client: QuestionnaireClient) -> None:
+    register_get_questionnaire_version_info_tool(mcp, questionnaire_client)
+    register_create_questionnaire_tool(mcp, questionnaire_client)
+    register_create_questionnaire_column_tool(mcp, questionnaire_client)
+    register_update_questionnaire_column_tool(mcp, questionnaire_client)
+    register_update_questionnaire_pages_tool(mcp, questionnaire_client)
+    register_publish_questionnaire_version_tool(mcp, questionnaire_client)
+
+
+__all__ = ["register_questionnaire_resource_tools"]

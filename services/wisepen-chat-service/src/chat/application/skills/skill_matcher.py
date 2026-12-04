@@ -16,6 +16,7 @@ SANDBOX_FILE_SKILL_IDS = {
 
 ALWAYS_AVAILABLE_BUILTIN_SKILL_IDS = {
     "builtin:note-editor",
+    "builtin:questionnaire-builder",
     "builtin:skill-creator",
     "builtin:video-analysis",
     "builtin:wisepen-ui",
